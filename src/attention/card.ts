@@ -136,10 +136,8 @@ const runningHint = (n: number): string | null => (n > 0 ? `${n} running` : null
 
 interface Resolved {
   card: CardView;
-  /** The card is Asking or Approval (a child that lifts its top-level ancestor, C8). */
+  /** The card is Asking or Approval. WS-146: a child's ask no longer lifts its top-level ancestor. */
   asks: boolean;
-  /** Some descendant asks. */
-  descAsks: boolean;
   /** The card is a live word (spinner, gear, ticket) that holds its parent in the green lift. */
   running: boolean;
   /** The end word the thread holds, for the memory (AC-44); null when none or reset. */
@@ -195,7 +193,6 @@ function resolve(input: CardInput): Resolved {
     resolve({ ...child, isChild: child.isChild ?? true, parent: child.parent !== undefined ? child.parent : (file?.kind ?? null) }),
   );
   const runningKids = kids.filter((k) => k.running).length;
-  const descAsks = kids.some((k) => k.asks || k.descAsks);
   const runningTurnKids = (input.children ?? []).filter((c) => c.facts?.turnRunning === true).length;
 
   // ---- history words
@@ -234,7 +231,6 @@ function resolve(input: CardInput): Resolved {
   const out = (card: CardView, flags: Partial<Pick<Resolved, "asks" | "running">> = {}): Resolved => ({
     card,
     asks: flags.asks ?? false,
-    descAsks,
     running: flags.running ?? false,
     endWord,
     reset,
@@ -256,7 +252,7 @@ function resolve(input: CardInput): Resolved {
     const savedNeedsYou = reset ? null : (input.saved?.needsYouAt ?? null);
     const stickyNeedsYou = savedNeedsYou !== null && (cutoffAt === null || savedNeedsYou > cutoffAt);
     const fileNeedsYou = state === "Needs you" && file !== null && fileCountsAfter(file.updatedMs, cutoffAt);
-    if (pending || hf.needsYouBlockAt !== null || stickyNeedsYou || fileNeedsYou || descAsks) return out(mk("needs-you", "Needs you", { phase: phaseText }));
+    if (pending || hf.needsYouBlockAt !== null || stickyNeedsYou || fileNeedsYou) return out(mk("needs-you", "Needs you", { phase: phaseText }));
   }
 
   // ================================================================ step 2: Failed, while the turn is not running
