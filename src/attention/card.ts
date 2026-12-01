@@ -295,9 +295,8 @@ function resolve(input: CardInput): Resolved {
   if (waitingOnWork || closingWorking) {
     const { word, count } = greenWord();
     const markerOnly = !waitingOnWork && (facts.silentMin ?? 0) >= threshold;
-    return out(mk("waiting", waitingOnWork ? word : kind === "worker" && isChild ? "Working" : "Waiting", { count: waitingOnWork ? count : null, bar: waitingOnWork ? bar(word) : null }), {
-      running: !markerOnly,
-    });
+    // WS-285: the file's phase word (and count) shows whether or not the waited-on work is visible to the sidebar.
+    return out(mk("waiting", word, { count, bar: bar(word) }), { running: !markerOnly });
   }
 
   // ================================================================ step 8: unread Done pill, BB's own word, idle
