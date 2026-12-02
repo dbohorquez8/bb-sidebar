@@ -21,7 +21,7 @@ function notificationApi(): NotificationCtor | null {
  * Keeps one silent desktop notification open per top-level thread that needs
  * the owner; a desktop panel that counts a window's notifications shows that
  * count as a badge on the app icon. Mounted once, in ThreadInbox, next to
- * useChime. Only the elected sound window posts, so counts are not doubled.
+ * useChime. Only windows inside the BB desktop app post (a remote browser must not raise OS notifications on its own device); several desktop windows post the same tags, which the OS replaces, so counts are not doubled.
  *
  * Render-loop guard: calls no React state setter. Open notifications live in
  * a ref; the effect runs only when the wanted set changes. No observers.
@@ -29,11 +29,11 @@ function notificationApi(): NotificationCtor | null {
 export function useDesktopBadge({
   threads,
   attention,
-  isPlayingWindow,
+  postsBadge,
 }: {
   threads: readonly PluginSidebarThread[];
   attention: AttentionModel;
-  isPlayingWindow: boolean;
+  postsBadge: boolean;
 }): void {
   const wantedKey = useMemo(
     () => needsYouThreadIds(threads, attention.isNeedsYou).sort().join("\n"),
@@ -42,6 +42,7 @@ export function useDesktopBadge({
   const titles = useRef(new Map<string, string>());
   titles.current = new Map(threads.map((thread) => [thread.id, thread.displayTitle] as const));
   const openRef = useRef(new Map<string, NotificationLike>());
+  const askedRef = useRef(false);
 
   const closeAll = () => {
     for (const note of openRef.current.values()) {
@@ -54,11 +55,11 @@ export function useDesktopBadge({
     openRef.current = new Map();
   };
 
-  const inputs = useRef({ wantedKey, isPlayingWindow });
-  inputs.current = { wantedKey, isPlayingWindow };
+  const inputs = useRef({ wantedKey, postsBadge });
+  inputs.current = { wantedKey, postsBadge };
   const syncRef = useRef<() => void>(() => {});
   syncRef.current = () => {
-    const { wantedKey: key, isPlayingWindow: playing } = inputs.current;
+    const { wantedKey: key, postsBadge: playing } = inputs.current;
     const api = notificationApi();
     if (!api) return;
     try {
@@ -104,11 +105,18 @@ export function useDesktopBadge({
       void 0; // A notification that cannot post changes nothing else.
     }
   };
-  const askedRef = useRef(false);
-
   useEffect(() => {
     syncRef.current();
-  }, [wantedKey, isPlayingWindow]);
+  }, [wantedKey, postsBadge]);
 
-  useEffect(() => closeAll, []);
+  // Unmount is skipped on reload (Ctrl+R) and page exit; close on pagehide too, or the tray keeps orphans the
+  // next page never owned and the badge over-counts.
+  useEffect(() => {
+    const onPageHide = () => closeAll();
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      window.removeEventListener("pagehide", onPageHide);
+      closeAll();
+    };
+  }, []);
 }

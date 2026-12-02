@@ -40,7 +40,7 @@ export function useChime({
   attention: AttentionModel;
   lifecycle: LifecycleApi;
   activeThreadId: string | null;
-}): { isPlayingWindow: boolean } {
+}): void {
   const soundWindow = useSoundWindow();
   const { settings } = useSoundSettings();
   const windows = useSoundWindows(soundWindow, activeThreadId);
@@ -176,6 +176,4 @@ export function useChime({
       clearTimer();
     };
   }, []);
-
-  return { isPlayingWindow: windows.isPlayingWindow };
 }

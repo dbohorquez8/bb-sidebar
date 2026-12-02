@@ -37,3 +37,12 @@ export function diffBadge(
     toClose: [...openSet].filter((id) => !wantedSet.has(id)),
   };
 }
+
+/**
+ * True inside the BB desktop app (its preload exposes `window.bbDesktop`). Only there does a web notification
+ * land on this machine's taskbar icon; a browser viewing BB remotely must not post. Not tied to the chime's
+ * elected sound window: that can be a remote browser, which would leave the desktop icon without a badge.
+ */
+export function isDesktopShellWindow(): boolean {
+  return typeof window !== "undefined" && "bbDesktop" in window;
+}
