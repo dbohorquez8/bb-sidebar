@@ -48,6 +48,7 @@ import { useInboxReorder } from "./useInboxReorder";
 import { TRAILING_GLYPH_BOX_CLASS } from "./StatusSlot";
 import { AttentionContext, useAttention } from "./useAttention";
 import { useChime } from "./useChime";
+import { useDesktopBadge } from "./useDesktopBadge";
 import { WorkingSinceContext, useWorkingSince } from "./useWorkingSince";
 import { JumpHintsContext, useJumpHints } from "./JumpHints";
 import { useSidebarSettings } from "./useSidebarSettings";
@@ -546,7 +547,8 @@ export function ThreadInbox({
     inactiveAfterHours,
     openThreadIds: NO_OPEN_THREAD_IDS,
   });
-  useChime({ threads, attention, lifecycle, activeThreadId });
+  const { isPlayingWindow } = useChime({ threads, attention, lifecycle, activeThreadId });
+  useDesktopBadge({ threads, attention, isPlayingWindow });
   const [expandedShelves, setExpandedShelves] =
     useState<ShelfExpansionState>(readShelfExpansion);
   const [expandedChildParentIds, setExpandedChildParentIds] =
