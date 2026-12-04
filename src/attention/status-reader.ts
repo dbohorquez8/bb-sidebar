@@ -433,7 +433,12 @@ export function createStatusReader(
         const next = nextMemory(input, card);
         const prev = memory.get(row.id);
         const cardKey = `${card.word ?? ""}|${card.tone ?? ""}|${card.icon}|${card.pill ? 1 : 0}`;
-        const cardSince = prev?.cardKey === cardKey && prev.cardSince !== null ? prev.cardSince : at;
+        // WS-319: Check? keeps counting from when the thread went silent (the last BB signal), so turning Check? never resets the time.
+        const silentMin = input.facts?.silentMin;
+        const cardSince =
+          card.word === "Check?" && typeof silentMin === "number"
+            ? Math.round(at - silentMin * 60_000)
+            : prev?.cardKey === cardKey && prev.cardSince !== null ? prev.cardSince : at;
         const nextEnd = next.endWord ?? null;
         let endWordAt = prev?.endWordAt ?? null;
         if (nextEnd === null) endWordAt = null;
