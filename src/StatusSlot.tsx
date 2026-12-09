@@ -100,7 +100,7 @@ function CardSlot({
       {iconName ? (
         <Icon name={iconName} aria-hidden="true" className={cn("size-3 shrink-0", iconMotion)} />
       ) : null}
-      <span className="truncate">{card.text}</span>
+      <span className="shrink-0 truncate">{card.text}</span>
       {card.hint !== null ? (
         <span className={cn("truncate font-normal", card.pill ? "opacity-80" : "text-muted-foreground")}>{card.hint}</span>
       ) : null}

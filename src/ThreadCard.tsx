@@ -477,7 +477,7 @@ export function ThreadCard({
               {showProject ? (
                 <span
                   data-settle-fade=""
-                  className="flex min-w-0 flex-1 items-center gap-1.5 text-2xs font-medium text-muted-foreground"
+                  className="flex min-w-0 max-w-[60%] shrink-0 items-center gap-1.5 text-2xs font-medium text-muted-foreground"
                 >
                   {projectName ? (
                     <ProjectFavicon projectId={thread.projectId} src={projectIconUrl} name={projectName} className="size-4" />
@@ -525,7 +525,10 @@ export function ThreadCard({
                     // beside it, so a hovered Needs you keeps its badge. The
                     // slot widens; the title truncates.
                     "group/status-slot pointer-events-auto relative h-5 w-auto gap-1",
-                    showProject ? "min-w-20" : "min-w-0",
+                    // With a project line the name keeps its width (up to 60% of
+                    // the row); the slot takes the rest and the status cause
+                    // truncates inside it before the name or the status word.
+                    showProject ? "min-w-20 flex-1 shrink" : "min-w-0",
                   )}
                 >
                   {showParkActions ? (
@@ -553,7 +556,7 @@ export function ThreadCard({
                       />
                     </span>
                   ) : null}
-                  <span className="flex items-center justify-end gap-0.5">
+                  <span className="flex min-w-0 items-center justify-end gap-0.5">
                     {!showParkActions ? unpinButton : null}
                     <StatusOrTime thread={thread} now={now} />
                   </span>
