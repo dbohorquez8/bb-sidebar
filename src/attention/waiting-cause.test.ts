@@ -24,7 +24,7 @@ describe("Waiting card cause (WS-359)", () => {
   it("shows the cause as the hint", () => {
     const card = cardFor({ id: "t", file: null, facts: { background: 1, commands: 1 }, isChild: false });
     expect(card.word).toBe("Waiting");
-    expect(card.hint).toBe("on a command");
+    expect(card.cause).toBe("on a command");
   });
   it("a child with only a stale reply marker stops showing Waiting", () => {
     const card = cardFor({ id: "c", file: file("worker"), isChild: true, facts: { silentMin: 999 }, historyFacts: { latestOwnerAt: null, clearedAt: null, turnStartedAt: 1, turnEndedAt: 2, needsYouBlockAt: null, closing: "working", closingEndWord: null, lastActivityAt: 2 } });
@@ -33,6 +33,6 @@ describe("Waiting card cause (WS-359)", () => {
   it("a fresh reply marker with no live work names its last reply", () => {
     const card = cardFor({ id: "c", file: null, isChild: false, facts: { silentMin: 0 }, historyFacts: { latestOwnerAt: null, clearedAt: null, turnStartedAt: 1, turnEndedAt: 2, needsYouBlockAt: null, closing: "working", closingEndWord: null, lastActivityAt: 2 } });
     expect(card.word).toBe("Waiting");
-    expect(card.hint).toBe("on its last reply");
+    expect(card.cause).toBe("on its last reply");
   });
 });

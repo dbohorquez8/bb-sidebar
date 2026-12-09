@@ -32,6 +32,8 @@ export interface CardView {
   pill: boolean;
   /** "1 running" or null. */
   hint: string | null;
+  /** WS-359: what a Waiting card waits on ("on a test gate"); null on every other card. */
+  cause?: string | null;
   /** The implementer slice bar, one entry per segment; null when the card has none. */
   bar: BarSegment[] | null;
   /** The muted age after the word; null when none is shown. */

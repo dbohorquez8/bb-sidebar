@@ -104,6 +104,9 @@ function CardSlot({
       {card.hint !== null ? (
         <span className={cn("truncate font-normal", card.pill ? "opacity-80" : "text-muted-foreground")}>{card.hint}</span>
       ) : null}
+      {card.cause ? (
+        <span className={cn("truncate font-normal", card.pill ? "opacity-80" : "text-muted-foreground")}>{card.cause}</span>
+      ) : null}
       {card.timeLabel !== null ? (
         <span className={cn("font-normal tabular-nums", card.pill ? "opacity-80" : "text-muted-foreground")}>{card.timeLabel}</span>
       ) : null}

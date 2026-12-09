@@ -407,6 +407,7 @@ const cardViewSchema = z
     ]),
     pill: z.boolean(),
     hint: z.string().nullable(),
+    cause: z.string().nullable().optional(),
     bar: z.array(z.enum(["green", "pulsing", "empty"])).nullable(),
     timeLabel: z.string().nullable(),
     phase: z.string().nullable(),

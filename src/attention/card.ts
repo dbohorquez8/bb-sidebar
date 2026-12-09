@@ -107,7 +107,7 @@ export const BB_TONE: Readonly<Record<string, Tone>> = { Draft: "orange", Queued
 function mk(
   key: LookKey,
   word: string,
-  o: { count?: string | null; hint?: string | null; bar?: BarSegment[] | null; phase?: string | null } = {},
+  o: { count?: string | null; hint?: string | null; cause?: string | null; bar?: BarSegment[] | null; phase?: string | null } = {},
 ): CardView {
   const look = LOOK[key];
   const count = o.count ?? null;
@@ -119,6 +119,7 @@ function mk(
     icon: look.icon,
     pill: look.pill,
     hint: o.hint ?? null,
+    ...(o.cause ? { cause: o.cause } : {}),
     bar: o.bar ?? null,
     timeLabel: null,
     phase: o.phase ?? null,
@@ -310,7 +311,7 @@ function resolve(input: CardInput): Resolved {
         phase,
       });
       // WS-285: the file's phase word (and count) shows whether or not the waited-on work is visible to the sidebar.
-      return out(mk("waiting", word, { count, bar: bar(word), hint: `on ${cause ?? "its last reply"}` }), { running: !markerOnly });
+      return out(mk("waiting", word, { count, bar: bar(word), cause: `on ${cause ?? "its last reply"}` }), { running: !markerOnly });
     }
   }
 
