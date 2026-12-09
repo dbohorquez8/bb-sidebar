@@ -9,6 +9,7 @@ import { CHECK_THRESHOLD_DEFAULT_MINUTES } from "./status-constants";
 import { parseStatusFile, type ThreadKind } from "./status-file";
 import type { HistoryFacts, ThreadEventRowLike, ThreadObservation } from "./types";
 import { effectiveKind, PHASE_WORDS, STATE_WORDS } from "./vocabulary";
+import { waitingCause } from "./waiting-cause";
 import { LOOK, type BarSegment, type CardView, type LookKey, type Tone } from "./card-view";
 
 export * from "./card-view";
@@ -19,6 +20,10 @@ export interface LiveFacts {
   pending?: boolean;
   failure?: boolean;
   background?: number;
+  /** The split of `background` (WS-359): the cause a Waiting card names. */
+  agents?: number;
+  commands?: number;
+  workflows?: number;
   unread?: boolean;
   silentMin?: number;
   turnStartedAt?: number;
@@ -295,8 +300,18 @@ function resolve(input: CardInput): Resolved {
   if (waitingOnWork || closingWorking) {
     const { word, count } = greenWord();
     const markerOnly = !waitingOnWork && (facts.silentMin ?? 0) >= threshold;
-    // WS-285: the file's phase word (and count) shows whether or not the waited-on work is visible to the sidebar.
-    return out(mk("waiting", word, { count, bar: bar(word) }), { running: !markerOnly });
+    // WS-359: a child whose reply marker is the only evidence has nothing live to wait on past the threshold, so it stops showing Waiting.
+    if (!(markerOnly && isChild)) {
+      const cause = waitingCause({
+        agents: facts.agents ?? 0,
+        commands: facts.commands ?? 0,
+        workflows: facts.workflows ?? 0,
+        childThreads: runningKids,
+        phase,
+      });
+      // WS-285: the file's phase word (and count) shows whether or not the waited-on work is visible to the sidebar.
+      return out(mk("waiting", word, { count, bar: bar(word), hint: `on ${cause ?? "its last reply"}` }), { running: !markerOnly });
+    }
   }
 
   // ================================================================ step 8: unread Done pill, BB's own word, idle
