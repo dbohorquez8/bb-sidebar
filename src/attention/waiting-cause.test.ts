@@ -21,7 +21,7 @@ describe("waitingCause (WS-359)", () => {
 
 describe("Waiting card cause (WS-359)", () => {
   const file = (kind: string) => `kind: ${kind}\nstate: Waiting\n`;
-  it("shows the cause as the hint", () => {
+  it("shows the cause in the cause field", () => {
     const card = cardFor({ id: "t", file: null, facts: { background: 1, commands: 1 }, isChild: false });
     expect(card.word).toBe("Waiting");
     expect(card.cause).toBe("on a command");
