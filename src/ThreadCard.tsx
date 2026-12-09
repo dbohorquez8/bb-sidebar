@@ -499,7 +499,7 @@ export function ThreadCard({
                   <JumpHint label={jumpHint} />
                 </span>
               ) : isWoke ? (
-                <span className={cn(STATUS_SLOT_CLASS, "w-auto gap-1.5")}>
+                <span className={cn(STATUS_SLOT_CLASS, "w-auto min-w-0 shrink gap-1.5")}>
                   {unpinButton}
                   <Tooltip label="Dismiss Woke marker">
                     <button
