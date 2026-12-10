@@ -603,6 +603,7 @@ describe("lifecycle RPC", () => {
       autoSettleInactive: false,
       autoSettleAfterDays: 7,
       autoSettleOnMerge: false,
+      archiveSettledAfterDays: 7,
       childSortField: "activity",
       childSortDirection: "descending",
       childIconStyle: "provider",
