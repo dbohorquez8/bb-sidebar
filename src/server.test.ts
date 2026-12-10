@@ -563,6 +563,7 @@ describe("lifecycle RPC", () => {
       autoSettleInactive: true,
       autoSettleAfterDays: 3,
       autoSettleOnMerge: true,
+      archiveSettledAfterDays: 7,
       childSortField: "created",
       childSortDirection: "descending", // WS-268 AC-73
       childIconStyle: "disc",
@@ -728,6 +729,7 @@ describe("lifecycle RPC", () => {
       autoSettleInactive: false,
       autoSettleAfterDays: 14,
       autoSettleOnMerge: false,
+      archiveSettledAfterDays: 7,
       childSortField: "created",
       childSortDirection: "descending", // WS-268 AC-73
       childIconStyle: "disc",
