@@ -30,9 +30,15 @@ describe("Waiting card cause (WS-359)", () => {
     const card = cardFor({ id: "c", file: file("worker"), isChild: true, facts: { silentMin: 999 }, historyFacts: { latestOwnerAt: null, clearedAt: null, turnStartedAt: 1, turnEndedAt: 2, needsYouBlockAt: null, closing: "working", closingEndWord: null, lastActivityAt: 2 } });
     expect(card.word).not.toBe("Waiting");
   });
-  it("a fresh reply marker with no live work names its last reply", () => {
+  it("a fresh reply marker with no live work shows no cause text (WS-390)", () => {
     const card = cardFor({ id: "c", file: null, isChild: false, facts: { silentMin: 0 }, historyFacts: { latestOwnerAt: null, clearedAt: null, turnStartedAt: 1, turnEndedAt: 2, needsYouBlockAt: null, closing: "working", closingEndWord: null, lastActivityAt: 2 } });
     expect(card.word).toBe("Waiting");
-    expect(card.cause).toBe("on its last reply");
+    expect(card.cause).toBeUndefined();
+  });
+  it("real causes still show: a gate, a child thread (WS-390)", () => {
+    const gate = cardFor({ id: "g", file: ["---", "kind: orchestrator", "role:", "phase: Gates", "state: Waiting", "state-check: verified", "counts:", "updated: 2026-12-09T20:00:00Z", "---", ""].join("\n"), isChild: false, facts: { background: 1, commands: 1 } });
+    expect(gate.cause).toBe("on a test gate");
+    const kid = cardFor({ id: "k", file: null, isChild: false, facts: {}, children: [{ id: "c", facts: { turnRunning: true } }] });
+    expect(kid.cause).toBe("on a child thread");
   });
 });
