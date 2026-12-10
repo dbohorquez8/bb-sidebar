@@ -20,6 +20,7 @@ import {
   MAX_ARCHIVE_SETTLED_AFTER_DAYS,
   MIN_ARCHIVE_SETTLED_AFTER_DAYS,
   selectArchiveCandidates,
+  type ArchiveCandidate,
   type ArchiveHold,
 } from "./archive-settled";
 import { sortPinnedThreads } from "./pinned-order";
@@ -2015,20 +2016,51 @@ export default async function plugin(bb: BbPluginApi) {
   };
 
   // Whether a folder holds work that archiving would hide: uncommitted files, or
-  // commits not yet merged to the base branch. A folder BB cannot read is held.
+  // commits missing from the base branch on the remote (the local one when the
+  // remote has none). A folder BB cannot read or compare is held.
   const workFolderState = async (environmentId: string): Promise<"clean" | "dirty" | "unknown"> => {
     try {
       const status = await bb.sdk.environments.status({ environmentId });
       if (status.outcome === "not_applicable") return "clean";
       if (status.outcome !== "available") return "unknown";
-      const { workingTree, mergeBase } = status.workspace;
-      return workingTree.hasUncommittedChanges || workingTree.state !== "clean" ||
-        mergeBase?.hasCommittedUnmergedChanges === true
-        ? "dirty"
-        : "clean";
+      const { workingTree, branch } = status.workspace;
+      if (workingTree.hasUncommittedChanges || workingTree.state !== "clean") return "dirty";
+      const base = branch?.defaultBranch;
+      if (!base) return "unknown";
+      for (const mergeBaseBranch of [`origin/${base}`, base]) {
+        const compared = await bb.sdk.environments.status({ environmentId, mergeBaseBranch });
+        if (compared.outcome !== "available") return "unknown";
+        const { mergeBase } = compared.workspace;
+        // A base BB cannot resolve compares as nothing ahead: try the next one.
+        if (!mergeBase?.baseRef) continue;
+        return mergeBase.hasCommittedUnmergedChanges ? "dirty" : "clean";
+      }
+      return "unknown";
     } catch {
       return "unknown";
     }
+  };
+
+  // Reads the tree again right before archiving it.
+  const stillArchivable = async (candidate: ArchiveCandidate, settledAt: number | null | undefined, afterDays: number) => {
+    const threads = await loadPolicyThreads(true);
+    const byId = new Map(threads.map((thread) => [thread.id, thread]));
+    const rows = new Map(readAll().map((row) => [row.threadId, row]));
+    const now = Date.now();
+    const fresh = selectArchiveCandidates({
+      threads,
+      afterDays,
+      now,
+      settledAtOf: (id) => rows.get(id)?.settledAt ?? null,
+      isSettled: (id) => {
+        const thread = byId.get(id);
+        return thread !== undefined && resolveShelf(rows.get(id) ?? undefined, threadSignals(thread), now) === "settled";
+      },
+    }).find((next) => next.rootId === candidate.rootId);
+    if (!fresh || fresh.holds.length > 0 || rows.get(candidate.rootId)?.settledAt !== settledAt) return false;
+    const checked = new Set(candidate.treeIds);
+    return fresh.treeIds.length === checked.size &&
+      fresh.treeIds.every((id) => checked.has(id) && canPark(threadSignals(byId.get(id)!)));
   };
 
   // Archives each settled tree whose root was settled `archiveSettledAfterDays`
@@ -2088,16 +2120,17 @@ export default async function plugin(bb: BbPluginApi) {
           if (setArchiveHold(candidate.rootId, holds[0]!, now)) changed.add(candidate.rootId);
           continue;
         }
-        // Settle again, wake or unsettle during the lookups wins over this pass.
-        if (readOne(candidate.rootId)?.settledAt !== rows.get(candidate.rootId)?.settledAt) continue;
         try {
-          const result = await bb.sdk.threads.archive({ threadId: candidate.rootId });
-          const archived = new Set(result.archivedThreadIds);
-          // A parent never leaves an unarchived child behind.
-          for (const id of candidate.treeIds) {
+          // Work that started, a new child or a new settle during the folder
+          // lookups wins over this pass.
+          if (!(await stillArchivable(candidate, rows.get(candidate.rootId)?.settledAt, afterDays))) continue;
+          const archived = new Set<string>();
+          // Children go first (the tree lists parents before children), so a
+          // failure never leaves an archived parent over an unarchived child.
+          for (const id of [...candidate.treeIds].reverse()) {
             if (archived.has(id)) continue;
-            await bb.sdk.threads.archive({ threadId: id });
-            archived.add(id);
+            const result = await bb.sdk.threads.archive({ threadId: id });
+            for (const done of [id, ...result.archivedThreadIds]) archived.add(done);
           }
           archivedThreadIds.push(...archived);
           db.prepare(`DELETE FROM archive_holds WHERE root_id = ?`).run(candidate.rootId);

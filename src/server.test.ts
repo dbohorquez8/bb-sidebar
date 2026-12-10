@@ -2932,7 +2932,10 @@ describe("archive settled threads", () => {
     outcome: "available" as const,
     workspace: {
       workingTree: { hasUncommittedChanges: false, state: "clean", ...(overrides.workingTree as object) },
-      mergeBase: overrides.mergeBase ?? null,
+      branch: { currentBranch: "feature", defaultBranch: "main" },
+      mergeBase: overrides.mergeBase === undefined
+        ? { baseRef: "abc123", hasCommittedUnmergedChanges: false }
+        : overrides.mergeBase,
     },
   });
 
@@ -2941,7 +2944,7 @@ describe("archive settled threads", () => {
     threads: ProjectThread[];
     settledDaysAgo?: number;
     unsettled?: string[];
-    status?: () => Promise<unknown>;
+    status?: (args: { mergeBaseBranch?: string }) => Promise<unknown>;
     archive?: (threadId: string) => string[];
   }) {
     const archiveCalls: string[] = [];
@@ -2979,22 +2982,23 @@ describe("archive settled threads", () => {
     projectThread({ id: "g1", parentThreadId: "c1", ...old }),
   ];
 
-  it("archives a tree settled 8 days ago, calling archive for each child the first call omits", async () => {
+  it("archives a tree settled 8 days ago, children before their parents", async () => {
     const { harness, archiveCalls } = await archiveHost({ threads: tree(), archive: (id) => [id] });
     const result = (await harness.behavior.callRpc("archiveSettled", {})) as { archivedThreadIds: string[]; heldRootIds: string[] };
-    expect(archiveCalls[0]).toBe("root");
+    expect(archiveCalls.at(-1)).toBe("root");
+    expect(archiveCalls.indexOf("g1")).toBeLessThan(archiveCalls.indexOf("c1"));
     expect([...archiveCalls].sort()).toEqual(["c1", "c2", "g1", "root"]);
     expect([...result.archivedThreadIds].sort()).toEqual(["c1", "c2", "g1", "root"]);
     expect(result.heldRootIds).toEqual([]);
   });
 
-  it("does not archive a child again when the first archive reports the whole tree", async () => {
+  it("does not archive a thread again once an archive call reports it", async () => {
     const { harness, archiveCalls } = await archiveHost({
       threads: tree(),
       archive: () => ["root", "c1", "c2", "g1"],
     });
     await harness.behavior.callRpc("archiveSettled", {});
-    expect(archiveCalls).toEqual(["root"]);
+    expect(archiveCalls).toHaveLength(1);
   });
 
   it("holds a tree whose folder has unsaved work", async () => {
@@ -3013,13 +3017,65 @@ describe("archive settled threads", () => {
   it("holds a tree whose folder has commits not merged to the base branch", async () => {
     const { harness, archiveCalls } = await archiveHost({
       threads: [projectThread({ id: "root", environmentId: "env_1", ...old })],
-      status: async () => workspace({ mergeBase: { hasCommittedUnmergedChanges: true } }),
+      status: async () => workspace({ mergeBase: { baseRef: "abc123", hasCommittedUnmergedChanges: true } }),
     });
     await harness.behavior.callRpc("archiveSettled", {});
     expect(archiveCalls).toEqual([]);
     expect(await harness.behavior.callRpc("listArchiveHolds", {})).toEqual({
       holds: [expect.objectContaining({ rootId: "root", reason: "unsaved-work" })],
     });
+  });
+
+  it("holds a tree with commits the remote base branch does not have", async () => {
+    const { harness, archiveCalls } = await archiveHost({
+      threads: [projectThread({ id: "root", environmentId: "env_1", ...old })],
+      status: async ({ mergeBaseBranch }) => workspace({
+        mergeBase: mergeBaseBranch === undefined ? null
+          : { baseRef: "abc123", hasCommittedUnmergedChanges: mergeBaseBranch === "origin/main" },
+      }),
+    });
+    await harness.behavior.callRpc("archiveSettled", {});
+    expect(archiveCalls).toEqual([]);
+  });
+
+  it("holds a tree as unchecked when no base branch resolves", async () => {
+    const { harness, archiveCalls } = await archiveHost({
+      threads: [projectThread({ id: "root", environmentId: "env_1", ...old })],
+      status: async () => workspace({ mergeBase: { baseRef: null, hasCommittedUnmergedChanges: false } }),
+    });
+    await harness.behavior.callRpc("archiveSettled", {});
+    expect(archiveCalls).toEqual([]);
+    expect(await harness.behavior.callRpc("listArchiveHolds", {})).toEqual({
+      holds: [expect.objectContaining({ rootId: "root", reason: "unchecked-work" })],
+    });
+  });
+
+  it("does not archive a tree whose child starts working during the folder check", async () => {
+    const threads = [
+      projectThread({ id: "root", environmentId: "env_1", ...old }),
+      projectThread({ id: "kid", parentThreadId: "root", ...old }),
+    ];
+    const { harness, archiveCalls } = await archiveHost({
+      threads,
+      status: async () => {
+        Object.assign(threads[1]!, { status: "active" });
+        return workspace();
+      },
+    });
+    await harness.behavior.callRpc("archiveSettled", {});
+    expect(archiveCalls).toEqual([]);
+  });
+
+  it("leaves the parents unarchived when a child cannot be archived", async () => {
+    const { harness, archiveCalls } = await archiveHost({
+      threads: tree(),
+      archive: (id) => {
+        if (id === "g1") throw new Error("refused");
+        return [id];
+      },
+    });
+    await harness.behavior.callRpc("archiveSettled", {});
+    expect(archiveCalls).not.toContain("root");
   });
 
   it.each([
