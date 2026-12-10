@@ -205,7 +205,12 @@ SELECT thread_id,
   // 33 — WS-268 LC-8
   THREAD_STATUS_MEMORY_TABLE,
   // WS-386: archive a settled tree after N days (0 = off); a held tree keeps a mark.
-  `ALTER TABLE sidebar_settings ADD COLUMN archive_settled_after_days INTEGER NOT NULL DEFAULT 7`,
+  // Its own table, not a column: a replayed migration must not fail on a duplicate column.
+  `CREATE TABLE IF NOT EXISTS archive_settings (
+     id         INTEGER PRIMARY KEY CHECK (id = 1),
+     after_days INTEGER NOT NULL
+   )`,
+  `INSERT OR IGNORE INTO archive_settings (id, after_days) VALUES (1, 7)`,
   `CREATE TABLE IF NOT EXISTS archive_holds (
      root_id   TEXT PRIMARY KEY,
      thread_id TEXT NOT NULL,
@@ -254,7 +259,6 @@ interface SidebarSettingsDbRow {
   auto_settle_inactive: number;
   auto_settle_after_days: number;
   auto_settle_on_merge: number;
-  archive_settled_after_days: number;
   child_sort_field: string;
   child_sort_direction: string;
   child_icon_style: string;
@@ -915,6 +919,11 @@ export default async function plugin(bb: BbPluginApi) {
   bb.onDispose(() => statusReader.dispose());
   void attentionRules.start().catch((error) => bb.log.error(`Attention rules watcher failed: ${error instanceof Error ? error.message : String(error)}`));
 
+  const readArchiveSettledAfterDays = (): number => {
+    const row = db.prepare(`SELECT after_days FROM archive_settings WHERE id = 1`).get() as
+      | { after_days: number } | undefined;
+    return row?.after_days ?? DEFAULT_SIDEBAR_SETTINGS.archiveSettledAfterDays;
+  };
   const readSidebarSettings = (): SidebarSettingsValues => {
     const row = db
       .prepare(
@@ -922,7 +931,6 @@ export default async function plugin(bb: BbPluginApi) {
                 inactive_after_hours, show_running_children_when_collapsed,
                 auto_settle_inactive,
                 auto_settle_after_days, auto_settle_on_merge,
-                archive_settled_after_days,
                 child_sort_field, child_sort_direction, child_icon_style,
                 compact_working_threads, working_shelf, dock_shelves,
                 project_colors_enabled, project_color_display,
@@ -941,7 +949,7 @@ export default async function plugin(bb: BbPluginApi) {
           autoSettleInactive: row.auto_settle_inactive === 1,
           autoSettleAfterDays: row.auto_settle_after_days,
           autoSettleOnMerge: row.auto_settle_on_merge === 1,
-          archiveSettledAfterDays: row.archive_settled_after_days,
+          archiveSettledAfterDays: readArchiveSettledAfterDays(),
           ...childThreadSettingsOf({
             childSortField: row.child_sort_field,
             childSortDirection: row.child_sort_direction,
@@ -964,12 +972,11 @@ export default async function plugin(bb: BbPluginApi) {
          inactive_after_hours, show_running_children_when_collapsed,
          auto_settle_inactive,
          auto_settle_after_days, auto_settle_on_merge,
-         archive_settled_after_days,
          child_sort_field, child_sort_direction, child_icon_style,
          compact_working_threads, working_shelf, dock_shelves,
          project_colors_enabled, project_color_display,
          silence_threshold_minutes, machine_icon
-       ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          snooze_presets = excluded.snooze_presets,
          inactive_threads_enabled = excluded.inactive_threads_enabled,
@@ -979,7 +986,6 @@ export default async function plugin(bb: BbPluginApi) {
          auto_settle_inactive = excluded.auto_settle_inactive,
          auto_settle_after_days = excluded.auto_settle_after_days,
          auto_settle_on_merge = excluded.auto_settle_on_merge,
-         archive_settled_after_days = excluded.archive_settled_after_days,
          child_sort_field = excluded.child_sort_field,
          child_sort_direction = excluded.child_sort_direction,
          child_icon_style = excluded.child_icon_style,
@@ -998,7 +1004,6 @@ export default async function plugin(bb: BbPluginApi) {
       values.autoSettleInactive ? 1 : 0,
       values.autoSettleAfterDays,
       values.autoSettleOnMerge ? 1 : 0,
-      values.archiveSettledAfterDays,
       values.childSortField,
       values.childSortDirection,
       values.childIconStyle,
@@ -1010,6 +1015,10 @@ export default async function plugin(bb: BbPluginApi) {
       values.silenceThresholdMinutes,
       values.machineIcon,
     );
+    db.prepare(
+      `INSERT INTO archive_settings (id, after_days) VALUES (1, ?)
+       ON CONFLICT(id) DO UPDATE SET after_days = excluded.after_days`,
+    ).run(values.archiveSettledAfterDays);
   };
 
   const hasStoredSidebarSettings =
