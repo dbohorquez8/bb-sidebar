@@ -64,6 +64,7 @@ const defaultSidebarSettings = {
   autoSettleInactive: true,
   autoSettleAfterDays: 3,
   autoSettleOnMerge: true,
+  archiveSettledAfterDays: 7,
   childSortField: "created",
   childSortDirection: "ascending",
   childIconStyle: "disc",
@@ -8640,4 +8641,110 @@ it("draws each machine's own icon on its cards and the default for the rest", as
   expect(document.querySelector('[data-icon="Laptop"][aria-label="Machine: Desk"]')).not.toBeNull();
   expect(document.querySelectorAll('[data-icon="Home"]')).toHaveLength(1);
   expect(document.querySelector('[data-icon="Computer"]')).toBeNull();
+});
+
+describe("archive hold chip and Archived shelf", () => {
+  const settledRow = (threadId: string) => ({
+    threadId, settledAt: 200, settledOverride: "settled", snoozedUntil: null, snoozedAt: null,
+  });
+
+  it("marks a settled row the automatic archive skipped, with the reason as a tooltip", async () => {
+    localStorage.setItem("bb-sidebar:shelf-expansion:v1", JSON.stringify({ settled: true }));
+    renderSlot(inbox, listProps, {
+      sidebarThreads: {
+        status: "ready",
+        projects: [{ id: "proj_1", name: "bb", isPersonal: false, href: "", settingsHref: "" }],
+        threads: [
+          thread({ id: "held", title: "Held work" }),
+          thread({ id: "free", title: "Free work" }),
+        ],
+      },
+      rpc: {
+        listLifecycle: () => ({ rows: [settledRow("held"), settledRow("free")] }),
+        listArchiveHolds: () => ({ holds: [{ rootId: "held", threadId: "held", reason: "unsaved-work", since: 300 }] }),
+      },
+    });
+    const settledShelf = await screen.findByRole("region", { name: "Settled" });
+    const chip = await within(settledShelf).findByText("unsaved work");
+    expect(chip.getAttribute("data-archive-hold")).toBe("unsaved-work");
+    expect(within(settledShelf).getAllByText("unsaved work")).toHaveLength(1);
+    expect(within(settledShelf).getByText("Free work")).toBeDefined();
+  });
+
+  it("shows no chip when the backend has no listArchiveHolds", async () => {
+    localStorage.setItem("bb-sidebar:shelf-expansion:v1", JSON.stringify({ settled: true }));
+    renderSlot(inbox, listProps, {
+      sidebarThreads: {
+        status: "ready",
+        projects: [{ id: "proj_1", name: "bb", isPersonal: false, href: "", settingsHref: "" }],
+        threads: [thread({ id: "old", title: "Old backend" })],
+      },
+      rpc: { listLifecycle: () => ({ rows: [settledRow("old")] }) },
+    });
+    const settledShelf = await screen.findByRole("region", { name: "Settled" });
+    await within(settledShelf).findByText("Old backend");
+    expect(document.querySelector("[data-archive-hold]")).toBeNull();
+  });
+
+  const archivedThreads = () => [
+    thread({ id: "live", title: "Live work" }),
+    thread({ id: "a_old", title: "Archived older", isArchived: true, archivedAt: 1_000 }),
+    thread({ id: "a_new", title: "Archived newer", isArchived: true, archivedAt: 2_000 }),
+    thread({ id: "a_kid", title: "Archived child", isArchived: true, archivedAt: 3_000, parentThreadId: "a_new" }),
+  ];
+
+  it("lists archived roots newest first, without children, once the shelf is opened", async () => {
+    const rendered = renderSlot(inbox, listProps, {
+      sidebarThreads: {
+        status: "ready",
+        projects: [{ id: "proj_1", name: "bb", isPersonal: false, href: "", settingsHref: "" }],
+        threads: archivedThreads(),
+      },
+      rpc: { listLifecycle: () => ({ rows: [] }) },
+    });
+    await screen.findByText("Live work");
+    const shelf = screen.getByRole("region", { name: "Archived threads" });
+    expect(within(shelf).queryByText("Archived newer")).toBeNull();
+    fireEvent.click(within(shelf).getByRole("button", { expanded: false }));
+    const links = within(shelf).getAllByRole("link").map((link) => link.getAttribute("aria-label"));
+    expect(links).toEqual(["bb · Archived newer", "bb · Archived older"]);
+    expect(within(shelf).queryByText("Archived child")).toBeNull();
+    expect(within(shelf).queryByRole("button", { name: /Un-settle|Resume|Wake/ })).toBeNull();
+    fireEvent.click(within(shelf).getByRole("link", { name: "bb · Archived older" }));
+    expect(rendered.sidebarActionCalls).toContainEqual({ method: "open", threadId: "a_old", options: { split: false } });
+  });
+
+  it("filters the Archived shelf by the search query", async () => {
+    renderSlot(inbox, { ...listProps, searchQuery: "older" }, {
+      sidebarThreads: {
+        status: "ready",
+        projects: [{ id: "proj_1", name: "bb", isPersonal: false, href: "", settingsHref: "" }],
+        threads: archivedThreads(),
+      },
+      rpc: { listLifecycle: () => ({ rows: [] }) },
+    });
+    const shelf = await screen.findByRole("region", { name: "Archived threads" });
+    fireEvent.click(within(shelf).getByRole("button", { expanded: false }));
+    expect(within(shelf).getByText("Archived older")).toBeDefined();
+    expect(within(shelf).queryByText("Archived newer")).toBeNull();
+  });
+
+  it("pages archived roots 25 at a time", async () => {
+    localStorage.setItem("bb-sidebar:archived-shelf-expanded:v1", "1");
+    const many = Array.from({ length: 30 }, (_, index) =>
+      thread({ id: `a${index}`, title: `Archived ${String(index).padStart(2, "0")}`, isArchived: true, archivedAt: 1_000 + index }));
+    renderSlot(inbox, listProps, {
+      sidebarThreads: {
+        status: "ready",
+        projects: [{ id: "proj_1", name: "bb", isPersonal: false, href: "", settingsHref: "" }],
+        threads: many,
+      },
+      rpc: { listLifecycle: () => ({ rows: [] }) },
+    });
+    const shelf = await screen.findByRole("region", { name: "Archived threads" });
+    expect(within(shelf).getAllByRole("link")).toHaveLength(25);
+    fireEvent.click(within(shelf).getByRole("button", { name: "Load 5 more" }));
+    expect(within(shelf).getAllByRole("link")).toHaveLength(30);
+    expect(within(shelf).queryByRole("button", { name: /Load/ })).toBeNull();
+  });
 });

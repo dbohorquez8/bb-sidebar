@@ -197,3 +197,62 @@ it("gives each machine its own icon and puts one back on the default", async () 
   await waitFor(() => expect(calls.at(-1)).toEqual({ hostId: "host_2", icon: null }));
   await screen.findByRole("button", { name: "Machine icon for Travel: Home" });
 });
+
+function renderArchiveSettings(initial: Partial<SidebarSettingsValues> = {}) {
+  let stored = { ...DEFAULT_SIDEBAR_SETTINGS, ...initial };
+  const writes: Partial<SidebarSettingsValues>[] = [];
+  renderSlot({ component: SidebarSettings }, {}, { rpc: {
+    ...extraRpc,
+    getSidebarSettings: () => stored,
+    updateSidebarSettings: async input => {
+      writes.push(input as Partial<SidebarSettingsValues>);
+      stored = { ...stored, ...input as Partial<SidebarSettingsValues> };
+      return stored;
+    },
+  } });
+  return writes;
+}
+
+it("shows the archive switch on and its days field at the 7-day default", async () => {
+  renderArchiveSettings();
+  const toggle = await screen.findByRole("switch", { name: "Archive settled threads" });
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
+  expect((screen.getByLabelText("Days before archive") as HTMLInputElement).value).toBe("7");
+});
+
+it("saves 0 when the archive switch is turned off and hides the days field", async () => {
+  const writes = renderArchiveSettings();
+  const toggle = await screen.findByRole("switch", { name: "Archive settled threads" });
+  vi.useFakeTimers();
+  fireEvent.click(toggle);
+  await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+  expect(writes).toEqual([{ archiveSettledAfterDays: 0 }]);
+  expect(screen.queryByLabelText("Days before archive")).toBeNull();
+  expect(screen.getByRole("switch", { name: "Archive settled threads" }).getAttribute("aria-checked")).toBe("false");
+});
+
+it("turns the archive back on at 7 days", async () => {
+  const writes = renderArchiveSettings({ archiveSettledAfterDays: 0 });
+  const toggle = await screen.findByRole("switch", { name: "Archive settled threads" });
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  vi.useFakeTimers();
+  fireEvent.click(toggle);
+  await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+  expect(writes).toEqual([{ archiveSettledAfterDays: 7 }]);
+});
+
+it("saves a valid day count and blocks an invalid one", async () => {
+  const writes = renderArchiveSettings();
+  const days = await screen.findByLabelText("Days before archive");
+  vi.useFakeTimers();
+  fireEvent.change(days, { target: { value: "366" } });
+  await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+  expect(writes).toEqual([]);
+  expect(days.getAttribute("aria-invalid")).toBe("true");
+  fireEvent.change(days, { target: { value: "1.5" } });
+  await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+  expect(writes).toEqual([]);
+  fireEvent.change(days, { target: { value: "14" } });
+  await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+  expect(writes).toEqual([{ archiveSettledAfterDays: 14 }]);
+});

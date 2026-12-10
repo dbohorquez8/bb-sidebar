@@ -10,6 +10,7 @@ import { MachineIconsProvider } from "./MachineIcon";
 import {
   experimental_useSidebarThreadActions as useSidebarThreadActions,
   experimental_useProviders as useProviders,
+  experimental_useSidebarThreads as useSidebarThreads,
   type PluginSidebarThread,
   type PluginThreadListProps,
   useRealtime,
@@ -108,6 +109,10 @@ const CHILD_EXPANSION_STORAGE_KEY = "bb-sidebar:child-expansion:v1";
 const PROJECT_COLLAPSE_STORAGE_KEY = "bb-sidebar:project-collapse:v1";
 const SETTLED_INITIAL_LIMIT = 10;
 const SETTLED_PAGE_SIZE = 25;
+const ARCHIVED_PAGE_SIZE = 25;
+// Kept apart from the other shelves' state: the archived query only runs once
+// this shelf is opened, and an older stored `archived` flag must not open it.
+const ARCHIVED_SHELF_STORAGE_KEY = "bb-sidebar:archived-shelf-expanded:v1";
 // Pane layout is only known per-row (ThreadCard queries it itself); the shared
 // attention model treats every thread as not open in another pane and each
 // card corrects its own wash locally against its own split hook.
@@ -552,6 +557,16 @@ export function ThreadInbox({
   useDesktopBadge({ threads, attention, postsBadge: isDesktopShellWindow() });
   const [expandedShelves, setExpandedShelves] =
     useState<ShelfExpansionState>(readShelfExpansion);
+  const [archivedExpanded, setArchivedExpanded] = useState(() => {
+    try {
+      return window.localStorage.getItem(ARCHIVED_SHELF_STORAGE_KEY) === "1";
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    safeSetItem(ARCHIVED_SHELF_STORAGE_KEY, archivedExpanded ? "1" : "0");
+  }, [archivedExpanded]);
   const [expandedChildParentIds, setExpandedChildParentIds] =
     useState<Set<string>>(readChildExpansion);
   const [activeSortMode, setActiveSortMode] =
@@ -1387,6 +1402,18 @@ export function ThreadInbox({
     };
   };
 
+  const archivedShelf = (
+    <ArchivedShelf
+      expanded={archivedExpanded}
+      onToggle={() => setArchivedExpanded((current) => !current)}
+      projectNameById={projectNameById}
+      scope={scope}
+      searchQuery={searchQuery}
+      activeThreadId={activeThreadId}
+      onNavigate={onNavigate}
+      projectIconRevision={projectIconRevision}
+    />
+  );
   const isSearching = searchQuery.trim().length > 0;
   const searchCandidates = useMemo(
     () =>
@@ -1573,13 +1600,17 @@ export function ThreadInbox({
               Could not load threads.
             </p>
           ) : isSearching && searchResults.length === 0 ? (
-            <p
-              role="status"
-              className="px-2 py-6 text-center text-xs text-muted-foreground"
-            >
-              No threads found
-            </p>
+            <>
+              <p
+                role="status"
+                className="px-2 py-6 text-center text-xs text-muted-foreground"
+              >
+                No threads found
+              </p>
+              {archivedShelf}
+            </>
           ) : isSearching ? (
+            <>
             <SearchResults
               threads={searchResults}
               projectNameById={projectNameById}
@@ -1592,6 +1623,8 @@ export function ThreadInbox({
               }
               onNavigate={onNavigate}
             />
+            {archivedShelf}
+            </>
           ) : (
             <DockableShelves
               docked={dockShelvesEnabled}
@@ -1812,6 +1845,7 @@ export function ThreadInbox({
                       setSettledLimit((limit) => limit + SETTLED_PAGE_SIZE)
                     }
                   />
+                  {archivedShelf}
                 </>
               }
             />
@@ -2086,6 +2120,7 @@ function CompactShelf({
             )}
             isActive={thread.id === activeThreadId}
             shelf={shelf}
+            archiveHold={shelf === "settled" ? lifecycle.archiveHoldFor(thread) : null}
             parkedAt={lifecycle.parkedAtFor(thread)}
             onPark={() => onPark(thread)}
             onSettle={() => onSettle(thread)}
@@ -2114,6 +2149,134 @@ function CompactShelf({
         </button>
       ) : null}
     </CollapsibleShelf>
+  );
+}
+
+/**
+ * Archived threads stay reachable here. The host's archived query runs only
+ * while the shelf is open (the body mounts then), roots only: a child opens
+ * through its parent. Newest archive first, a page at a time.
+ */
+function ArchivedShelf({
+  expanded,
+  onToggle,
+  projectNameById,
+  scope,
+  searchQuery,
+  activeThreadId,
+  onNavigate,
+  projectIconRevision,
+}: {
+  expanded: boolean;
+  onToggle: () => void;
+  projectNameById?: ReadonlyMap<string, string>;
+  scope: string;
+  searchQuery: string;
+  activeThreadId: string | null;
+  onNavigate: () => void;
+  projectIconRevision: number;
+}) {
+  return (
+    <CollapsibleShelf
+      label="Archived"
+      ariaLabel="Archived threads"
+      icon="Moon"
+      count={0}
+      hideCount
+      expanded={expanded}
+      onToggle={onToggle}
+    >
+      {expanded ? (
+        <ArchivedShelfBody
+          projectNameById={projectNameById}
+          scope={scope}
+          searchQuery={searchQuery}
+          activeThreadId={activeThreadId}
+          onNavigate={onNavigate}
+          projectIconRevision={projectIconRevision}
+        />
+      ) : null}
+    </CollapsibleShelf>
+  );
+}
+
+const NO_SNOOZE_PRESETS: readonly ConfiguredSnoozePreset[] = [];
+const noop = () => {};
+
+function ArchivedShelfBody({
+  projectNameById,
+  scope,
+  searchQuery,
+  activeThreadId,
+  onNavigate,
+  projectIconRevision,
+}: {
+  projectNameById?: ReadonlyMap<string, string>;
+  scope: string;
+  searchQuery: string;
+  activeThreadId: string | null;
+  onNavigate: () => void;
+  projectIconRevision: number;
+}) {
+  const state = useSidebarThreads({ experimental_lifecycles: ["archived"] });
+  const [limit, setLimit] = useState(ARCHIVED_PAGE_SIZE);
+  const attachListAutoAnimateRef = useListAutoAnimate<HTMLUListElement>();
+  const roots = useMemo(() => {
+    const archived = state.threads.filter((thread) => thread.isArchived);
+    const known = new Set(archived.map((thread) => thread.id));
+    const rootThreads = archived.filter(
+      (thread) => thread.parentThreadId === null || !known.has(thread.parentThreadId),
+    );
+    return searchThreadsByTitle(
+      filterByProject(rootThreads, scope === ALL_PROJECTS ? null : scope),
+      searchQuery,
+    ).sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0));
+  }, [scope, searchQuery, state.threads]);
+  const archivedQuery = state.experimental_archived;
+  const now = Date.now();
+  const shown = roots.slice(0, limit);
+  return (
+    <>
+      <ul ref={attachListAutoAnimateRef} className="flex flex-col gap-px">
+        {shown.map((thread) => (
+          <SlimRow
+            key={thread.id}
+            thread={thread}
+            projectName={projectNameById?.get(thread.projectId) ?? null}
+            projectIconUrl={projectIconUrl(thread.projectId, projectIconRevision)}
+            isActive={thread.id === activeThreadId}
+            shelf="archived"
+            wakeAt={null}
+            now={now}
+            snoozePresets={NO_SNOOZE_PRESETS}
+            onSnooze={noop}
+            onRestore={noop}
+            onNavigate={onNavigate}
+          />
+        ))}
+      </ul>
+      {roots.length === 0 && archivedQuery?.status === "ready" && !archivedQuery.hasNextPage ? (
+        <p className="px-2.5 py-1 text-2xs text-muted-foreground/70">No archived threads</p>
+      ) : null}
+      {roots.length > limit ? (
+        <button
+          type="button"
+          onClick={() => setLimit((current) => current + ARCHIVED_PAGE_SIZE)}
+          className="ml-2.5 mt-1 rounded px-1.5 py-1 text-2xs font-medium text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
+        >
+          Load {Math.min(ARCHIVED_PAGE_SIZE, roots.length - limit)} more
+        </button>
+      ) : archivedQuery?.hasNextPage ? (
+        <button
+          type="button"
+          disabled={archivedQuery.isFetchingNextPage}
+          onClick={() => void archivedQuery.fetchNextPage()}
+          className="ml-2.5 mt-1 rounded px-1.5 py-1 text-2xs font-medium text-muted-foreground hover:bg-sidebar-accent hover:text-foreground disabled:opacity-60"
+        >
+          Load more
+        </button>
+      ) : null}
+    </>
   );
 }
 
@@ -2171,6 +2334,8 @@ function CollapsibleShelf({
   action,
   children,
   hidden = false,
+  ariaLabel,
+  hideCount = false,
 }: {
   label: string;
   icon: IconName;
@@ -2181,9 +2346,13 @@ function CollapsibleShelf({
   action?: React.ReactNode;
   children: React.ReactNode;
   hidden?: boolean;
+  /** Region name when it should differ from the visible label. */
+  ariaLabel?: string;
+  /** A shelf whose count is not known until it is opened. */
+  hideCount?: boolean;
 }) {
   return (
-    <section aria-label={label} hidden={hidden}>
+    <section aria-label={ariaLabel ?? label} hidden={hidden}>
       <div className="relative">
         <button
           type="button"
@@ -2199,7 +2368,7 @@ function CollapsibleShelf({
               className={cn("size-3.5 shrink-0", animateIcon && "animate-spin motion-reduce:animate-none")}
               aria-hidden
             />
-            {expanded ? label : `${label} (${count})`}
+            {expanded || hideCount ? label : `${label} (${count})`}
           </span>
           <span className="h-px flex-1 bg-sidebar-border" />
           {action ? (

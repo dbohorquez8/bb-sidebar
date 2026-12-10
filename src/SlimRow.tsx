@@ -17,6 +17,11 @@ import { useProjectColor } from "./ProjectColors";
 import { ThreadDetailsTooltip } from "./ThreadDetailsTooltip";
 import { OpenPortsIndicator } from "./OpenPorts";
 import { JumpHint, useJumpHint } from "./JumpHints";
+import {
+  ARCHIVE_HOLD_LABEL,
+  ARCHIVE_HOLD_TOOLTIP,
+  type ArchiveHoldReason,
+} from "./archive-settled";
 
 /**
  * A parked thread: one line instead of a card. Density comes from the user
@@ -40,12 +45,15 @@ export function SlimRow({
   onNavigate,
   onRestore,
   onSnooze,
+  archiveHold = null,
 }: {
   thread: PluginSidebarThread;
   projectName: string | null;
   projectIconUrl: string | null;
   isActive: boolean;
-  shelf: "parked" | "snoozed" | "settled";
+  shelf: "parked" | "snoozed" | "settled" | "archived";
+  /** Why the automatic archive skipped this settled thread; shown as a chip. */
+  archiveHold?: ArchiveHoldReason | null;
   parkedAt?: number | null;
   onPark?: () => void;
   onSettle?: () => void;
@@ -66,10 +74,10 @@ export function SlimRow({
   return (
     <RowContextMenu
       thread={thread}
-      onPark={shelf !== "parked" ? onPark : undefined}
+      onPark={shelf !== "parked" && shelf !== "archived" ? onPark : undefined}
       onResume={shelf === "parked" ? onRestore : undefined}
-      onSettle={shelf !== "settled" ? onSettle : undefined}
-      canSnooze={shelf !== "snoozed"}
+      onSettle={shelf !== "settled" && shelf !== "archived" ? onSettle : undefined}
+      canSnooze={shelf !== "snoozed" && shelf !== "archived"}
       snoozePresets={snoozePresets}
       onSnooze={onSnooze}
       onWake={shelf === "snoozed" ? onRestore : undefined}
@@ -149,6 +157,16 @@ export function SlimRow({
                   : "text-foreground/80 group-hover/slim:text-foreground",
               )}
             />
+            {archiveHold && shelf === "settled" ? (
+              <Tooltip label={ARCHIVE_HOLD_TOOLTIP[archiveHold]}>
+                <span
+                  data-archive-hold={archiveHold}
+                  className="pointer-events-auto shrink-0 rounded bg-sidebar-accent px-1 text-2xs text-muted-foreground"
+                >
+                  {ARCHIVE_HOLD_LABEL[archiveHold]}
+                </span>
+              </Tooltip>
+            ) : null}
           </span>
           <OpenPortsIndicator thread={thread} />
           {/* Size to the label so the port icon stays beside it. Keep enough
@@ -169,7 +187,7 @@ export function SlimRow({
                   <StatusOrTime thread={thread} now={now} />
                 )}
               </span>
-              <Tooltip
+              {shelf === "archived" ? null : <Tooltip
                 label={
                   shelf === "parked" ? "Resume thread" : shelf === "snoozed" ? "Wake thread now" : "Un-settle thread"
                 }
@@ -197,7 +215,7 @@ export function SlimRow({
                     className="size-3.5"
                   />
                 </button>
-              </Tooltip>
+              </Tooltip>}
             </span>
           )}
         </div>

@@ -22,6 +22,18 @@ import {
   safeSetItem,
 } from "./lib/safe-storage";
 import { isPutAway, type PutAwayRecord } from "./sounds";
+import type { ArchiveHoldReason } from "./archive-settled";
+
+function sameArchiveHolds(
+  a: ReadonlyMap<string, ArchiveHoldReason>,
+  b: ReadonlyMap<string, ArchiveHoldReason>,
+): boolean {
+  if (a.size !== b.size) return false;
+  for (const [rootId, reason] of a) {
+    if (b.get(rootId) !== reason) return false;
+  }
+  return true;
+}
 
 /** Any live work at all, which blocks parking and wakes a parked thread. */
 export function isWorking(thread: PluginSidebarThread): boolean {
@@ -33,6 +45,8 @@ export interface LifecycleApi {
   canPark(thread: PluginSidebarThread): boolean;
   wakeAtFor(thread: PluginSidebarThread): number | null;
   settledAtFor(thread: PluginSidebarThread): number | null;
+  /** Why the automatic archive left this thread's tree alone, or null. */
+  archiveHoldFor(thread: PluginSidebarThread): ArchiveHoldReason | null;
   wokeFor(thread: PluginSidebarThread): boolean;
   acknowledgeWake(threadId: string): Promise<boolean>;
   parkedAtFor(thread: PluginSidebarThread): number | null;
@@ -207,6 +221,9 @@ export function useLifecycle(
   const [putAwayRecords, setPutAwayRecords] = useState<
     ReadonlyMap<string, PutAwayRecord>
   >(() => new Map());
+  const [archiveHolds, setArchiveHolds] = useState<
+    ReadonlyMap<string, ArchiveHoldReason>
+  >(() => new Map());
 
   // Responses can land out of order (a mutation's refresh racing a realtime
   // one), and an older list would silently restore state the user just
@@ -218,9 +235,11 @@ export function useLifecycle(
     const seq = ++requestSeq.current;
     // Both lists load together so a park and its put-away record land in the
     // same render.
-    const [lifecycle, putAway] = await Promise.allSettled([
+    const [lifecycle, putAway, holds] = await Promise.allSettled([
       rpc.call("listLifecycle", {}),
       rpc.call("listPutAway", {}),
+      // An older backend or a mock without the method rejects only this call.
+      Promise.resolve().then(() => rpc.call("listArchiveHolds", {})),
     ]);
     if (seq !== requestSeq.current) return;
     // A rejected list keeps the last known value during a backend reload or
@@ -238,6 +257,14 @@ export function useLifecycle(
       );
       setPutAwayRecords((held) =>
         samePutAwayRecords(held, nextRecords) ? held : nextRecords,
+      );
+    }
+    if (holds.status === "fulfilled" && Array.isArray(holds.value?.holds)) {
+      const nextHolds = new Map(
+        holds.value.holds.map((hold) => [hold.rootId, hold.reason] as const),
+      );
+      setArchiveHolds((held) =>
+        sameArchiveHolds(held, nextHolds) ? held : nextHolds,
       );
     }
   }, [rpc]);
@@ -431,6 +458,7 @@ export function useLifecycle(
       park: (threadId) => mutate({ method: "park", threadId }),
       resume: (threadId) => mutate({ method: "resume", threadId }),
       settledAtFor: (thread) => rows.get(thread.id)?.settledAt ?? null,
+      archiveHoldFor: (thread) => archiveHolds.get(thread.id) ?? null,
       wokeFor: (thread) =>
         resolveWakeReason(rows.get(thread.id), signalsFor(thread), now) !== null,
       acknowledgeWake: (threadId) =>
@@ -451,5 +479,5 @@ export function useLifecycle(
         }
       },
     };
-  }, [now, rows, rpc, putAwayRecords]);
+  }, [now, rows, rpc, putAwayRecords, archiveHolds]);
 }

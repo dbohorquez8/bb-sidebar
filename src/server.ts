@@ -16,6 +16,12 @@ import {
 } from "./auto-settle";
 import { runThreadTasks } from "./thread-tasks";
 import { threadTreeIds } from "./thread-tree";
+import {
+  MAX_ARCHIVE_SETTLED_AFTER_DAYS,
+  MIN_ARCHIVE_SETTLED_AFTER_DAYS,
+  selectArchiveCandidates,
+  type ArchiveHold,
+} from "./archive-settled";
 import { sortPinnedThreads } from "./pinned-order";
 import {
   EMPTY_RECLAIM,
@@ -198,6 +204,14 @@ SELECT thread_id,
   `UPDATE sidebar_settings SET child_sort_direction = 'descending' WHERE id = 1 AND child_sort_direction = 'ascending'`,
   // 33 — WS-268 LC-8
   THREAD_STATUS_MEMORY_TABLE,
+  // WS-386: archive a settled tree after N days (0 = off); a held tree keeps a mark.
+  `ALTER TABLE sidebar_settings ADD COLUMN archive_settled_after_days INTEGER NOT NULL DEFAULT 7`,
+  `CREATE TABLE IF NOT EXISTS archive_holds (
+     root_id   TEXT PRIMARY KEY,
+     thread_id TEXT NOT NULL,
+     reason    TEXT NOT NULL,
+     since     INTEGER NOT NULL
+   )`,
 ];
 
 export interface StoredLifecycleRow {
@@ -240,6 +254,7 @@ interface SidebarSettingsDbRow {
   auto_settle_inactive: number;
   auto_settle_after_days: number;
   auto_settle_on_merge: number;
+  archive_settled_after_days: number;
   child_sort_field: string;
   child_sort_direction: string;
   child_icon_style: string;
@@ -327,6 +342,11 @@ const sidebarSettingsSchema = z
     autoSettleInactive: z.boolean(),
     autoSettleAfterDays: z.number().int().min(1).max(90),
     autoSettleOnMerge: z.boolean(),
+    archiveSettledAfterDays: z
+      .number()
+      .int()
+      .min(MIN_ARCHIVE_SETTLED_AFTER_DAYS)
+      .max(MAX_ARCHIVE_SETTLED_AFTER_DAYS),
     childSortField: z.enum(CHILD_THREAD_SORT_FIELDS),
     childSortDirection: z.enum(CHILD_THREAD_SORT_DIRECTIONS),
     childIconStyle: z.enum(CHILD_THREAD_ICON_STYLES),
@@ -673,6 +693,25 @@ export const bbSidebarRpcContract = defineRpcContract({
     input: z.object({}).strict(),
     output: z.object({ changedThreadIds: z.array(z.string()) }).strict(),
   },
+  archiveSettled: {
+    input: z.object({}).strict(),
+    output: z.object({ archivedThreadIds: z.array(z.string()), heldRootIds: z.array(z.string()) }).strict(),
+  },
+  listArchiveHolds: {
+    input: z.object({}).strict(),
+    output: z
+      .object({
+        holds: z.array(
+          z.object({
+            rootId: z.string(),
+            threadId: z.string(),
+            reason: z.enum(["running", "unsaved-work", "unchecked-work", "active-child"]),
+            since: z.number(),
+          }).strict(),
+        ),
+      })
+      .strict(),
+  },
   listProjectIconSettings: {
     input: z.object({}).strict(),
     output: z
@@ -883,6 +922,7 @@ export default async function plugin(bb: BbPluginApi) {
                 inactive_after_hours, show_running_children_when_collapsed,
                 auto_settle_inactive,
                 auto_settle_after_days, auto_settle_on_merge,
+                archive_settled_after_days,
                 child_sort_field, child_sort_direction, child_icon_style,
                 compact_working_threads, working_shelf, dock_shelves,
                 project_colors_enabled, project_color_display,
@@ -901,6 +941,7 @@ export default async function plugin(bb: BbPluginApi) {
           autoSettleInactive: row.auto_settle_inactive === 1,
           autoSettleAfterDays: row.auto_settle_after_days,
           autoSettleOnMerge: row.auto_settle_on_merge === 1,
+          archiveSettledAfterDays: row.archive_settled_after_days,
           ...childThreadSettingsOf({
             childSortField: row.child_sort_field,
             childSortDirection: row.child_sort_direction,
@@ -923,11 +964,12 @@ export default async function plugin(bb: BbPluginApi) {
          inactive_after_hours, show_running_children_when_collapsed,
          auto_settle_inactive,
          auto_settle_after_days, auto_settle_on_merge,
+         archive_settled_after_days,
          child_sort_field, child_sort_direction, child_icon_style,
          compact_working_threads, working_shelf, dock_shelves,
          project_colors_enabled, project_color_display,
          silence_threshold_minutes, machine_icon
-       ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          snooze_presets = excluded.snooze_presets,
          inactive_threads_enabled = excluded.inactive_threads_enabled,
@@ -937,6 +979,7 @@ export default async function plugin(bb: BbPluginApi) {
          auto_settle_inactive = excluded.auto_settle_inactive,
          auto_settle_after_days = excluded.auto_settle_after_days,
          auto_settle_on_merge = excluded.auto_settle_on_merge,
+         archive_settled_after_days = excluded.archive_settled_after_days,
          child_sort_field = excluded.child_sort_field,
          child_sort_direction = excluded.child_sort_direction,
          child_icon_style = excluded.child_icon_style,
@@ -955,6 +998,7 @@ export default async function plugin(bb: BbPluginApi) {
       values.autoSettleInactive ? 1 : 0,
       values.autoSettleAfterDays,
       values.autoSettleOnMerge ? 1 : 0,
+      values.archiveSettledAfterDays,
       values.childSortField,
       values.childSortDirection,
       values.childIconStyle,
@@ -1015,6 +1059,7 @@ export default async function plugin(bb: BbPluginApi) {
           typeof values.autoSettleOnMerge === "boolean"
             ? values.autoSettleOnMerge
             : DEFAULT_SIDEBAR_SETTINGS.autoSettleOnMerge,
+        archiveSettledAfterDays: DEFAULT_SIDEBAR_SETTINGS.archiveSettledAfterDays,
         childSortField: DEFAULT_SIDEBAR_SETTINGS.childSortField,
         childSortDirection: DEFAULT_SIDEBAR_SETTINGS.childSortDirection,
         childIconStyle: DEFAULT_SIDEBAR_SETTINGS.childIconStyle,
@@ -1942,6 +1987,132 @@ export default async function plugin(bb: BbPluginApi) {
     await evaluatePolicies();
   });
 
+  const setArchiveHold = (rootId: string, hold: ArchiveHold, now: number): boolean => {
+    const previous = db.prepare(`SELECT thread_id, reason FROM archive_holds WHERE root_id = ?`).get(rootId) as
+      | { thread_id: string; reason: string } | undefined;
+    if (previous?.thread_id === hold.threadId && previous.reason === hold.reason) return false;
+    db.prepare(
+      `INSERT INTO archive_holds (root_id, thread_id, reason, since) VALUES (?, ?, ?, ?)
+       ON CONFLICT(root_id) DO UPDATE SET thread_id = excluded.thread_id, reason = excluded.reason, since = excluded.since`,
+    ).run(rootId, hold.threadId, hold.reason, now);
+    return true;
+  };
+  const clearArchiveHolds = (keepRootIds: ReadonlySet<string>): string[] => {
+    const cleared = (db.prepare(`SELECT root_id FROM archive_holds`).all() as { root_id: string }[])
+      .map((row) => row.root_id)
+      .filter((id) => !keepRootIds.has(id));
+    for (const id of cleared) db.prepare(`DELETE FROM archive_holds WHERE root_id = ?`).run(id);
+    return cleared;
+  };
+
+  // Whether a folder holds work that archiving would hide: uncommitted files, or
+  // commits not yet merged to the base branch. A folder BB cannot read is held.
+  const workFolderState = async (environmentId: string): Promise<"clean" | "dirty" | "unknown"> => {
+    try {
+      const status = await bb.sdk.environments.status({ environmentId });
+      if (status.outcome === "not_applicable") return "clean";
+      if (status.outcome !== "available") return "unknown";
+      const { workingTree, mergeBase } = status.workspace;
+      return workingTree.hasUncommittedChanges || workingTree.state !== "clean" ||
+        mergeBase?.hasCommittedUnmergedChanges === true
+        ? "dirty"
+        : "clean";
+    } catch {
+      return "unknown";
+    }
+  };
+
+  // Archives each settled tree whose root was settled `archiveSettledAfterDays`
+  // ago. The whole tree goes together, or none of it: a running thread, an
+  // unsettled child, or a folder with unsaved work holds the tree and leaves a
+  // mark on its root.
+  let archiveRun: Promise<{ archivedThreadIds: string[]; heldRootIds: string[] }> | null = null;
+  const archiveSettledThreads = (): Promise<{ archivedThreadIds: string[]; heldRootIds: string[] }> => {
+    if (archiveRun !== null) return archiveRun;
+    const run = (async () => {
+      const afterDays = readSidebarSettings().archiveSettledAfterDays;
+      const archivedThreadIds: string[] = [];
+      const heldRootIds: string[] = [];
+      if (afterDays <= 0) {
+        for (const id of clearArchiveHolds(new Set())) bb.realtime.publish(LIFECYCLE_CHANNEL, { threadId: id });
+        return { archivedThreadIds, heldRootIds };
+      }
+      const threads = await loadPolicyThreads(true);
+      const byId = new Map(threads.map((thread) => [thread.id, thread]));
+      const now = Date.now();
+      const rows = new Map(readAll().map((row) => [row.threadId, row]));
+      const isSettled = (id: string) => {
+        const thread = byId.get(id);
+        return thread !== undefined && resolveShelf(rows.get(id) ?? undefined, threadSignals(thread), now) === "settled";
+      };
+      const candidates = selectArchiveCandidates({
+        threads,
+        afterDays,
+        now,
+        settledAtOf: (id) => rows.get(id)?.settledAt ?? null,
+        isSettled,
+      });
+      const folderStates = new Map<string, Promise<"clean" | "dirty" | "unknown">>();
+      const folderState = (environmentId: string) => {
+        let state = folderStates.get(environmentId);
+        if (state === undefined) {
+          state = workFolderState(environmentId);
+          folderStates.set(environmentId, state);
+        }
+        return state;
+      };
+      const changed = new Set<string>();
+      for (const candidate of candidates) {
+        const holds: ArchiveHold[] = [...candidate.holds];
+        const treeThreads = candidate.treeIds.flatMap((id) => byId.get(id) ?? []);
+        for (const thread of treeThreads) {
+          if (!canPark(threadSignals(thread))) holds.push({ threadId: thread.id, reason: "running" });
+        }
+        for (const thread of treeThreads) {
+          if (thread.environmentId === null) continue;
+          const state = await folderState(thread.environmentId);
+          if (state === "dirty") holds.push({ threadId: thread.id, reason: "unsaved-work" });
+          else if (state === "unknown") holds.push({ threadId: thread.id, reason: "unchecked-work" });
+        }
+        if (holds.length > 0) {
+          heldRootIds.push(candidate.rootId);
+          if (setArchiveHold(candidate.rootId, holds[0]!, now)) changed.add(candidate.rootId);
+          continue;
+        }
+        // Settle again, wake or unsettle during the lookups wins over this pass.
+        if (readOne(candidate.rootId)?.settledAt !== rows.get(candidate.rootId)?.settledAt) continue;
+        try {
+          const result = await bb.sdk.threads.archive({ threadId: candidate.rootId });
+          const archived = new Set(result.archivedThreadIds);
+          // A parent never leaves an unarchived child behind.
+          for (const id of candidate.treeIds) {
+            if (archived.has(id)) continue;
+            await bb.sdk.threads.archive({ threadId: id });
+            archived.add(id);
+          }
+          archivedThreadIds.push(...archived);
+          db.prepare(`DELETE FROM archive_holds WHERE root_id = ?`).run(candidate.rootId);
+          changed.add(candidate.rootId);
+        } catch (error) {
+          bb.log.warn(`Could not archive settled thread ${candidate.rootId}: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      }
+      // A mark whose tree is no longer a candidate (unsettled, deleted) is stale.
+      for (const id of clearArchiveHolds(new Set(heldRootIds))) changed.add(id);
+      for (const id of changed) bb.realtime.publish(LIFECYCLE_CHANNEL, { threadId: id });
+      return { archivedThreadIds, heldRootIds };
+    })();
+    const settled = run.finally(() => {
+      if (archiveRun === settled) archiveRun = null;
+    });
+    archiveRun = settled;
+    return settled;
+  };
+
+  bb.background.schedule("archive-settled", "17 * * * *", async () => {
+    await archiveSettledThreads();
+  });
+
   // The context-ring plugin's soft limit, read from its `softLimit` setting on
   // every call so an edit applies without a restart. Falls back to 150k when
   // context-ring is absent or the value is invalid.
@@ -2572,6 +2743,14 @@ export default async function plugin(bb: BbPluginApi) {
     },
     async evaluateAutoSettle() {
       return { changedThreadIds: await evaluatePolicies() };
+    },
+    async archiveSettled() {
+      return archiveSettledThreads();
+    },
+    async listArchiveHolds() {
+      const rows = db.prepare(`SELECT root_id, thread_id, reason, since FROM archive_holds`).all() as
+        { root_id: string; thread_id: string; reason: ArchiveHold["reason"]; since: number }[];
+      return { holds: rows.map((row) => ({ rootId: row.root_id, threadId: row.thread_id, reason: row.reason, since: row.since })) };
     },
     async listProjectIconSettings() {
       const projects = await bb.sdk.projects.list();

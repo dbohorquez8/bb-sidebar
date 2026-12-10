@@ -36,6 +36,11 @@ import {
   MIN_AUTO_SETTLE_AFTER_DAYS,
 } from "./auto-settle";
 import {
+  DEFAULT_ARCHIVE_SETTLED_AFTER_DAYS,
+  MAX_ARCHIVE_SETTLED_AFTER_DAYS,
+  validArchiveSettledAfterDays,
+} from "./archive-settled";
+import {
   InlineNumber,
   SettingRow,
   SettingsSection,
@@ -83,6 +88,7 @@ const SECTION_BY_SETTING: Record<keyof SidebarSettingsValues, string> = {
   autoSettleInactive: "Thread behavior",
   autoSettleAfterDays: "Thread behavior",
   autoSettleOnMerge: "Thread behavior",
+  archiveSettledAfterDays: "Thread behavior",
   showRunningChildrenWhenCollapsed: "Child threads",
   childSortField: "Child threads",
   childSortDirection: "Child threads",
@@ -185,6 +191,7 @@ export function SidebarSettings() {
   const hasValidationError =
     (draft.inactiveThreadsEnabled && !inactiveHoursValid) ||
     (draft.autoSettleInactive && !autoSettleDaysValid) ||
+    !validArchiveSettledAfterDays(draft.archiveSettledAfterDays) ||
     snoozePresetsError !== null;
   const snoozePreview = snoozePresetsError
     ? []
@@ -207,7 +214,8 @@ export function SidebarSettings() {
   const validDraft = (value: SidebarSettingsValues) =>
     configuredSnoozePresetError(value.snoozePresets) === null &&
     (!value.inactiveThreadsEnabled || validHours(value.inactiveAfterHours)) &&
-    (!value.autoSettleInactive || validDays(value.autoSettleAfterDays));
+    (!value.autoSettleInactive || validDays(value.autoSettleAfterDays)) &&
+    validArchiveSettledAfterDays(value.archiveSettledAfterDays);
 
   const save = async () => {
     if (savingRef.current) return;
@@ -454,6 +462,32 @@ export function SidebarSettings() {
                 valid={autoSettleDaysValid}
                 errorId="auto-settle-days-error"
                 onChange={(value) => update("autoSettleAfterDays", value)}
+              />
+            ) : null}
+          </SettingRow>
+          <SettingRow
+            title="Archive settled threads"
+            description="Archive a settled thread and its child threads in BB. A thread with unsaved or unmerged work stays and is marked."
+            control={
+              <Switch
+                label="Archive settled threads"
+                checked={draft.archiveSettledAfterDays > 0}
+                onChange={(checked) =>
+                  update("archiveSettledAfterDays", checked ? DEFAULT_ARCHIVE_SETTLED_AFTER_DAYS : 0)}
+              />
+            }
+          >
+            {draft.archiveSettledAfterDays > 0 ? (
+              <InlineNumber
+                label="Days before archive"
+                prefix="After"
+                suffix="days settled"
+                value={draft.archiveSettledAfterDays}
+                min={1}
+                max={MAX_ARCHIVE_SETTLED_AFTER_DAYS}
+                valid={validArchiveSettledAfterDays(draft.archiveSettledAfterDays)}
+                errorId="archive-settled-days-error"
+                onChange={(value) => update("archiveSettledAfterDays", value)}
               />
             ) : null}
           </SettingRow>

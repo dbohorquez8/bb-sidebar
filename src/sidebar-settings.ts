@@ -65,6 +65,8 @@ export interface SidebarSettingsValues {
   autoSettleInactive: boolean;
   autoSettleAfterDays: number;
   autoSettleOnMerge: boolean;
+  /** Days after a settle before the thread and its children are archived; 0 is off. */
+  archiveSettledAfterDays: number;
   childSortField: ChildThreadSortField;
   childSortDirection: ChildThreadSortDirection;
   childIconStyle: ChildThreadIconStyle;
@@ -90,6 +92,7 @@ import {
   SILENCE_THRESHOLD_MIN_MINUTES,
 } from "./attention/silence";
 import { DEFAULT_SNOOZE_PRESET_CONFIG } from "./lifecycle";
+import { DEFAULT_ARCHIVE_SETTLED_AFTER_DAYS, validArchiveSettledAfterDays } from "./archive-settled";
 
 export const DEFAULT_SIDEBAR_SETTINGS: SidebarSettingsValues = {
   snoozePresets: DEFAULT_SNOOZE_PRESET_CONFIG,
@@ -99,6 +102,7 @@ export const DEFAULT_SIDEBAR_SETTINGS: SidebarSettingsValues = {
   autoSettleInactive: true,
   autoSettleAfterDays: 3,
   autoSettleOnMerge: true,
+  archiveSettledAfterDays: DEFAULT_ARCHIVE_SETTLED_AFTER_DAYS,
   childSortField: "created",
   childSortDirection: "descending",
   childIconStyle: "disc",
@@ -212,6 +216,9 @@ function readStoredSidebarSettings(): SidebarSettingsValues | null {
     return currentSettingsOnly({
       ...value,
       ...childThreadSettingsOf(value),
+      archiveSettledAfterDays: validArchiveSettledAfterDays(value.archiveSettledAfterDays)
+        ? value.archiveSettledAfterDays
+        : DEFAULT_ARCHIVE_SETTLED_AFTER_DAYS,
       compactWorkingThreads: value.compactWorkingThreads === true,
       workingShelf: value.workingShelf === true,
       dockShelves: value.dockShelves === true,

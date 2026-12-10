@@ -94,6 +94,7 @@ const defaultSidebarSettings = {
   autoSettleInactive: true,
   autoSettleAfterDays: 3,
   autoSettleOnMerge: true,
+  archiveSettledAfterDays: 7,
   childSortField: "created",
   childSortDirection: "ascending",
   childIconStyle: "disc",

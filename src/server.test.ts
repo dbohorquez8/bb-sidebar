@@ -2922,3 +2922,200 @@ describe("listHiddenParents", () => {
     await expect(harness.behavior.callRpc("listHiddenParents", { threadIds: ["thr_h1"] })).rejects.toThrow();
   });
 });
+
+describe("archive settled threads", () => {
+  const DAY = 86_400_000;
+  const workspace = (overrides: Record<string, unknown> = {}) => ({
+    outcome: "available" as const,
+    workspace: {
+      workingTree: { hasUncommittedChanges: false, state: "clean", ...(overrides.workingTree as object) },
+      mergeBase: overrides.mergeBase ?? null,
+    },
+  });
+
+  /** A host whose thread list is `threads`, every id settled `settledDaysAgo` days ago. */
+  async function archiveHost(options: {
+    threads: ProjectThread[];
+    settledDaysAgo?: number;
+    unsettled?: string[];
+    status?: () => Promise<unknown>;
+    archive?: (threadId: string) => string[];
+  }) {
+    const archiveCalls: string[] = [];
+    const { bb, harness } = createFakePluginHost({
+      pluginId: "bb-sidebar",
+      sdk: {
+        projects: { list: async () => projectsWith(options.threads) },
+        threads: {
+          get: async ({ threadId }) => makeThreadResponse({ id: threadId }),
+          archive: (async ({ threadId }: { threadId: string }) => {
+            archiveCalls.push(threadId);
+            return { archivedThreadIds: options.archive?.(threadId) ?? [threadId] };
+          }) as never,
+        },
+        environments: { status: (options.status ?? (async () => workspace())) as never },
+      },
+    });
+    await plugin(bb);
+    disposers.push(() => harness.lifecycle.dispose());
+    const settledAt = Date.now() - (options.settledDaysAgo ?? 8) * DAY;
+    const insert = bb.storage.database().prepare(`INSERT INTO thread_lifecycle
+      (thread_id, settled_at, settled_override, parked_at, snoozed_until, snoozed_at)
+      VALUES (?, ?, 'settled', NULL, NULL, NULL)`);
+    for (const thread of options.threads) {
+      if (!options.unsettled?.includes(thread.id)) insert.run(thread.id, settledAt);
+    }
+    return { harness, archiveCalls, bb };
+  }
+
+  const old = { createdAt: 1, updatedAt: 1, latestAttentionAt: 1 };
+  const tree = () => [
+    projectThread({ id: "root", ...old }),
+    projectThread({ id: "c1", parentThreadId: "root", ...old }),
+    projectThread({ id: "c2", parentThreadId: "root", ...old }),
+    projectThread({ id: "g1", parentThreadId: "c1", ...old }),
+  ];
+
+  it("archives a tree settled 8 days ago, calling archive for each child the first call omits", async () => {
+    const { harness, archiveCalls } = await archiveHost({ threads: tree(), archive: (id) => [id] });
+    const result = (await harness.behavior.callRpc("archiveSettled", {})) as { archivedThreadIds: string[]; heldRootIds: string[] };
+    expect(archiveCalls[0]).toBe("root");
+    expect([...archiveCalls].sort()).toEqual(["c1", "c2", "g1", "root"]);
+    expect([...result.archivedThreadIds].sort()).toEqual(["c1", "c2", "g1", "root"]);
+    expect(result.heldRootIds).toEqual([]);
+  });
+
+  it("does not archive a child again when the first archive reports the whole tree", async () => {
+    const { harness, archiveCalls } = await archiveHost({
+      threads: tree(),
+      archive: () => ["root", "c1", "c2", "g1"],
+    });
+    await harness.behavior.callRpc("archiveSettled", {});
+    expect(archiveCalls).toEqual(["root"]);
+  });
+
+  it("holds a tree whose folder has unsaved work", async () => {
+    const { harness, archiveCalls } = await archiveHost({
+      threads: [projectThread({ id: "root", environmentId: "env_1", ...old })],
+      status: async () => workspace({ workingTree: { hasUncommittedChanges: true, state: "dirty" } }),
+    });
+    const result = (await harness.behavior.callRpc("archiveSettled", {})) as { archivedThreadIds: string[]; heldRootIds: string[] };
+    expect(archiveCalls).toEqual([]);
+    expect(result).toEqual({ archivedThreadIds: [], heldRootIds: ["root"] });
+    expect(await harness.behavior.callRpc("listArchiveHolds", {})).toEqual({
+      holds: [expect.objectContaining({ rootId: "root", threadId: "root", reason: "unsaved-work" })],
+    });
+  });
+
+  it("holds a tree whose folder has commits not merged to the base branch", async () => {
+    const { harness, archiveCalls } = await archiveHost({
+      threads: [projectThread({ id: "root", environmentId: "env_1", ...old })],
+      status: async () => workspace({ mergeBase: { hasCommittedUnmergedChanges: true } }),
+    });
+    await harness.behavior.callRpc("archiveSettled", {});
+    expect(archiveCalls).toEqual([]);
+    expect(await harness.behavior.callRpc("listArchiveHolds", {})).toEqual({
+      holds: [expect.objectContaining({ rootId: "root", reason: "unsaved-work" })],
+    });
+  });
+
+  it.each([
+    ["throws", async () => { throw new Error("host offline"); }],
+    ["is unavailable", async () => ({ outcome: "unavailable" })],
+  ])("holds a tree as unchecked when the folder status %s", async (_name, status) => {
+    const { harness, archiveCalls } = await archiveHost({
+      threads: [projectThread({ id: "root", environmentId: "env_1", ...old })],
+      status,
+    });
+    await harness.behavior.callRpc("archiveSettled", {});
+    expect(archiveCalls).toEqual([]);
+    expect(await harness.behavior.callRpc("listArchiveHolds", {})).toEqual({
+      holds: [expect.objectContaining({ rootId: "root", reason: "unchecked-work" })],
+    });
+  });
+
+  it("holds a tree while a child is still running", async () => {
+    const { harness, archiveCalls } = await archiveHost({
+      threads: [
+        projectThread({ id: "root", ...old }),
+        projectThread({ id: "kid", parentThreadId: "root", status: "active", ...old }),
+      ],
+    });
+    await harness.behavior.callRpc("archiveSettled", {});
+    expect(archiveCalls).toEqual([]);
+    const { holds } = (await harness.behavior.callRpc("listArchiveHolds", {})) as { holds: { rootId: string; reason: string }[] };
+    expect(holds).toHaveLength(1);
+    // A running child resolves to the Active shelf, so the first hold is its
+    // not-settled mark; `running` is only reached for a settled-looking thread
+    // that still cannot be parked.
+    expect(holds[0]).toMatchObject({ rootId: "root", threadId: "kid", reason: "active-child" });
+  });
+
+  it("holds a tree whose child was never settled as active-child", async () => {
+    const { harness, archiveCalls } = await archiveHost({
+      threads: [projectThread({ id: "root", ...old }), projectThread({ id: "kid", parentThreadId: "root", ...old })],
+      unsettled: ["kid"],
+    });
+    await harness.behavior.callRpc("archiveSettled", {});
+    expect(archiveCalls).toEqual([]);
+    expect(await harness.behavior.callRpc("listArchiveHolds", {})).toEqual({
+      holds: [expect.objectContaining({ rootId: "root", reason: "active-child" })],
+    });
+  });
+
+  it("leaves a tree settled 6 days ago alone", async () => {
+    const { harness, archiveCalls } = await archiveHost({ threads: tree(), settledDaysAgo: 6 });
+    await expect(harness.behavior.callRpc("archiveSettled", {})).resolves.toEqual({ archivedThreadIds: [], heldRootIds: [] });
+    expect(archiveCalls).toEqual([]);
+    expect(await harness.behavior.callRpc("listArchiveHolds", {})).toEqual({ holds: [] });
+  });
+
+  it("archives nothing and clears old holds when the setting is 0", async () => {
+    const { harness, archiveCalls, bb } = await archiveHost({
+      threads: [projectThread({ id: "root", environmentId: "env_1", ...old })],
+      status: async () => workspace({ workingTree: { hasUncommittedChanges: true, state: "dirty" } }),
+    });
+    await harness.behavior.callRpc("archiveSettled", {});
+    expect(((await harness.behavior.callRpc("listArchiveHolds", {})) as { holds: unknown[] }).holds).toHaveLength(1);
+    await harness.behavior.callRpc("updateSidebarSettings", { archiveSettledAfterDays: 0 });
+    bb.storage.database().prepare(`UPDATE thread_lifecycle SET settled_at = 1`).run();
+    await expect(harness.behavior.callRpc("archiveSettled", {})).resolves.toEqual({ archivedThreadIds: [], heldRootIds: [] });
+    expect(archiveCalls).toEqual([]);
+    expect(await harness.behavior.callRpc("listArchiveHolds", {})).toEqual({ holds: [] });
+  });
+
+  it("clears a hold once the folder is clean and archives the tree", async () => {
+    let dirty = true;
+    const { harness, archiveCalls } = await archiveHost({
+      threads: [projectThread({ id: "root", environmentId: "env_1", ...old })],
+      status: async () => workspace({ workingTree: { hasUncommittedChanges: dirty, state: dirty ? "dirty" : "clean" } }),
+    });
+    await harness.behavior.callRpc("archiveSettled", {});
+    expect(archiveCalls).toEqual([]);
+    dirty = false;
+    await harness.behavior.callRpc("archiveSettled", {});
+    expect(archiveCalls).toEqual(["root"]);
+    expect(await harness.behavior.callRpc("listArchiveHolds", {})).toEqual({ holds: [] });
+  });
+
+  it("defaults to 7 days on a fresh database and round-trips the setting", async () => {
+    const h = await loadPlugin();
+    expect(await h.behavior.callRpc("getSidebarSettings", {})).toMatchObject({ archiveSettledAfterDays: 7 });
+    await expect(h.behavior.callRpc("updateSidebarSettings", { archiveSettledAfterDays: 30 })).resolves.toMatchObject({ archiveSettledAfterDays: 30 });
+    expect(await h.behavior.callRpc("getSidebarSettings", {})).toMatchObject({ archiveSettledAfterDays: 30 });
+    await expect(h.behavior.callRpc("updateSidebarSettings", { archiveSettledAfterDays: 366 })).rejects.toThrow("validation");
+    await expect(h.behavior.callRpc("updateSidebarSettings", { archiveSettledAfterDays: 1.5 })).rejects.toThrow("validation");
+    expect(await h.behavior.callRpc("getSidebarSettings", {})).toMatchObject({ archiveSettledAfterDays: 30 });
+  });
+
+  it("keeps the auto-settle default, and evaluateAutoSettle never archives", async () => {
+    const { harness, archiveCalls } = await archiveHost({ threads: tree() });
+    expect(await harness.behavior.callRpc("getSidebarSettings", {})).toMatchObject({
+      autoSettleInactive: true,
+      autoSettleAfterDays: 3,
+      autoSettleOnMerge: true,
+    });
+    await harness.behavior.callRpc("evaluateAutoSettle", {});
+    expect(archiveCalls).toEqual([]);
+  });
+});
