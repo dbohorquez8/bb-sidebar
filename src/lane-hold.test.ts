@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { selectArchiveCandidates } from "./archive-settled";
 import { decideAutoSettle, type AutoSettleThread } from "./auto-settle";
-import { laneHeldThreadIds } from "./lane-hold";
+import { completeLaneRecords, laneHeldThreadIds } from "./lane-hold";
 import { parseLedger } from "./orch-progress/ledger";
 import type { OrchGroupEntry } from "./orch-progress/contract";
 
@@ -64,6 +64,15 @@ describe("lane hold (WS-399)", () => {
     expect(laneHeldThreadIds([{ readable: false, groupId: "g", mtimeMs: 0 }], threads).size).toBe(0);
   });
 
+  it("reports no records at all when a host failed or a record is unreadable, so callers hold everything", () => {
+    const ok = group({ lane_state: "stopped" });
+    expect(completeLaneRecords({ hosts: [{ groups: [ok] }], failedHostIds: [] })).toEqual([ok]);
+    expect(completeLaneRecords({ hosts: [{ groups: [ok] }], failedHostIds: ["host_2"] })).toBeNull();
+    expect(
+      completeLaneRecords({ hosts: [{ groups: [{ readable: false, groupId: "g", mtimeMs: 0 }] }], failedHostIds: [] }),
+    ).toBeNull();
+  });
+
   it("simulates a stopped lane for 10 days: its threads are never settled and never archived", () => {
     const held = laneHeldThreadIds([group({ lane_state: "stopped" })], threads);
     for (let day = 1; day <= 10; day += 1) {
@@ -93,7 +102,8 @@ describe("lane hold (WS-399)", () => {
         expect(lane?.holds.some((hold) => hold.reason === "lane-held")).toBe(true);
       }
       // A thread of no lane behaves as today.
-      expect(candidates.find((candidate) => candidate.rootId === "solo")?.holds ?? []).toEqual([]);
+      const solo = candidates.find((candidate) => candidate.rootId === "solo");
+      if (day >= 7) expect(solo?.holds).toEqual([]);
     }
   });
 

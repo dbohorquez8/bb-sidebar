@@ -16,7 +16,7 @@ import {
 } from "./auto-settle";
 import { runThreadTasks } from "./thread-tasks";
 import { threadTreeIds } from "./thread-tree";
-import { laneHeldThreadIds } from "./lane-hold";
+import { completeLaneRecords, laneHeldThreadIds } from "./lane-hold";
 import {
   MAX_ARCHIVE_SETTLED_AFTER_DAYS,
   MIN_ARCHIVE_SETTLED_AFTER_DAYS,
@@ -497,6 +497,7 @@ export const bbSidebarRpcContract = defineRpcContract({
     input: z.object({}).strict(),
     output: z.object({
       hosts: z.array(z.object({ hostId: z.string(), groups: z.array(orchGroupEntrySchema) })),
+      failedHostIds: z.array(z.string()).optional(),
     }).strict(),
   },
   getThreadPullRequests: {
@@ -894,8 +895,7 @@ export default async function plugin(bb: BbPluginApi) {
   // stopped lane must never lose its threads to a failed read (WS-399).
   const readLaneRecords = async () => {
     try {
-      const { hosts } = await getOrchestratorGroups();
-      return hosts.flatMap((host) => host.groups);
+      return completeLaneRecords(await getOrchestratorGroups());
     } catch {
       return null;
     }

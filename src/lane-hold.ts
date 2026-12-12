@@ -22,3 +22,18 @@ export function laneHeldThreadIds(
   }
   return held;
 }
+
+/**
+ * Every lane record, or null when any of them may be missing: a host that could
+ * not be read, or a record that could not be parsed. A stopped lane must never
+ * lose its threads because its record was unreadable, so callers settle and
+ * archive nothing on null.
+ */
+export function completeLaneRecords(result: {
+  hosts: readonly { groups: readonly OrchGroupEntry[] }[];
+  failedHostIds: readonly string[];
+}): OrchGroupEntry[] | null {
+  if (result.failedHostIds.length > 0) return null;
+  const groups = result.hosts.flatMap((host) => host.groups);
+  return groups.some((group) => !group.readable) ? null : groups;
+}

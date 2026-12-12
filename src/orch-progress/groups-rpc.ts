@@ -3,7 +3,7 @@ import { portScanContract } from "../port-scan-contract";
 import type { OrchGroupEntry } from "./contract";
 
 const HOST_TIMEOUT_MS = 8_000;
-type RpcResult = { hosts: Array<{ hostId: string; groups: OrchGroupEntry[] }> };
+type RpcResult = { hosts: Array<{ hostId: string; groups: OrchGroupEntry[] }>; failedHostIds: string[] };
 
 function lacksMethod(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error);
@@ -26,10 +26,13 @@ export function createOrchestratorGroups(bb: BbPluginApi) {
         bb.log.debug(lacksMethod(error)
           ? `orch groups: host ${hostId} lacks readOrchestratorGroups (update bb-sidebar there)`
           : `orch groups: host ${hostId} connection failed`);
-        return null;
+        return { hostId, groups: null };
       }
     }));
-    return { hosts: readings.filter((reading): reading is NonNullable<typeof reading> => reading !== null) };
+    return {
+      hosts: readings.flatMap((reading) => (reading.groups === null ? [] : [{ hostId: reading.hostId, groups: reading.groups }])),
+      failedHostIds: readings.filter((reading) => reading.groups === null).map((reading) => reading.hostId),
+    };
   }
   return { getOrchestratorGroups };
 }
