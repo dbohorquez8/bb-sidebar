@@ -5,6 +5,7 @@ import { detectEntries, startListening, type EntryTracker } from "../sounds/entr
 import { BB_TONE } from "./card";
 import type { CardView } from "./card-view";
 import { formatTimeInStatus } from "./format";
+import { startVisiblePoll } from "./visible-poll";
 import { CHIME_FILE_WAIT_MS, COMPOSE_POLL_MS } from "./status-constants";
 
 export interface ChimePlayer {
@@ -57,7 +58,7 @@ export function composeWorld(deps: {
   const rows = new Map<string, CardRow>();
 
   let disposed = false;
-  let timer: ReturnType<typeof setInterval> | null = null;
+  let stopTimer: (() => void) | null = null;
   // Fetches run one at a time, so a poll and a notice never interleave their chime rule.
   let chain: Promise<unknown> = Promise.resolve();
 
@@ -188,8 +189,9 @@ export function composeWorld(deps: {
   }
 
   function startTimer(): void {
-    if (timer !== null) clearInterval(timer);
-    timer = setInterval(() => {
+    stopTimer?.();
+    // WS-369: a fallback poll only while the window is visible; the thread:changed notice (notify) keeps cards fresh.
+    stopTimer = startVisiblePoll(() => {
       void refresh();
     }, COMPOSE_POLL_MS);
   }
@@ -224,8 +226,8 @@ export function composeWorld(deps: {
     dispose() {
       disposed = true;
       pendingPlays.length = 0;
-      if (timer !== null) clearInterval(timer);
-      timer = null;
+      stopTimer?.();
+      stopTimer = null;
     },
   };
 }

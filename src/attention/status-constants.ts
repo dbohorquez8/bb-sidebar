@@ -8,5 +8,5 @@ export const EVENT_REREAD_MIN_GAP_MS = 2_000; // D-8 (a) and (f)
 export const FAILED_REREAD_MS = 10_000; // D-8 (e); must stay ≤ 10 s
 export const FILE_READ_TIMEOUT_MS = 4_000; // a read with no answer by then counts as failed for chime settling; a late answer still updates the cache
 export const CHIME_FILE_WAIT_MS = 15_000; // AC-69a (AD-13)
-export const COMPOSE_POLL_MS = 2_000; // D-8, composer refresh
+export const COMPOSE_POLL_MS = 10_000; // D-8 amended by WS-369 (was 2_000): fallback refresh, visible window only
 export const CHECK_THRESHOLD_DEFAULT_MINUTES = 40; // AC-60; re-exported as SILENCE_THRESHOLD_DEFAULT_MINUTES (attention/silence.ts)
