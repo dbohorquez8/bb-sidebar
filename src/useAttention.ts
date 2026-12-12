@@ -204,6 +204,20 @@ export function useAttention(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connectionState]);
 
+  // WS-434: not every change in BB's thread list is announced on ATTENTION_CHANNEL (a new thread, a question, a
+  // next turn). The sidebar has learned of it here, so it fetches now and not on the next poll (chime AC-07, 3 s).
+  const listSignature = JSON.stringify(
+    threads.map((t) => [t.id, t.parentThreadId, t.status, t.runtimeStatus, t.hasPendingInteraction, t.indicator, t.queuedWork, t.activity]),
+  );
+  const previousSignatureRef = useRef(listSignature);
+  // Declared after the reconnect effect, so a reconnect's new baseline is queued first.
+  useEffect(() => {
+    if (previousSignatureRef.current === listSignature) return;
+    previousSignatureRef.current = listSignature;
+    if (connectionState === "connected") composerRef.current?.notify();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [listSignature]);
+
   const cards = useMemo(
     () => composer?.cards() ?? EMPTY_CARDS,
     // `version` is a fetch counter; the draft set and the clock change what `cards()` answers.

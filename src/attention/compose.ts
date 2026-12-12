@@ -6,7 +6,7 @@ import { BB_TONE } from "./card";
 import type { CardView } from "./card-view";
 import { formatTimeInStatus } from "./format";
 import { startVisiblePoll } from "./visible-poll";
-import { CHIME_FILE_WAIT_MS, COMPOSE_POLL_MS } from "./status-constants";
+import { CHIME_FILE_WAIT_MS, CHIME_SETTLE_POLL_MS, COMPOSE_POLL_MS } from "./status-constants";
 
 export interface ChimePlayer {
   play(sound: "needs-you" | "done", threadId: string): void;
@@ -59,6 +59,7 @@ export function composeWorld(deps: {
 
   let disposed = false;
   let stopTimer: (() => void) | null = null;
+  let settleTimer: ReturnType<typeof setTimeout> | null = null;
   // Fetches run one at a time, so a poll and a notice never interleave their chime rule.
   let chain: Promise<unknown> = Promise.resolve();
 
@@ -170,6 +171,7 @@ export function composeWorld(deps: {
     if (!threadIds) rows.clear();
     for (const row of fetched) rows.set(row.threadId, row);
     deps.onChange?.();
+    scheduleSettleRead();
     await playChimes(threadIds ? fetched.filter((row) => !row.isChild) : fetched, baseline, !threadIds);
     return true;
   }
@@ -186,6 +188,16 @@ export function composeWorld(deps: {
     });
     chain = run.catch(() => undefined);
     return run;
+  }
+
+  // WS-434: a chime waiting for its status file settles with no notice (a missing file, or the 15 s deadline), so
+  // read again while any row is unsettled. It ends by itself at CHIME_FILE_WAIT_MS, and runs in a hidden window too.
+  function scheduleSettleRead(): void {
+    if (settleTimer !== null || ![...rows.values()].some((row) => !row.settled)) return;
+    settleTimer = setTimeout(() => {
+      settleTimer = null;
+      void refresh();
+    }, CHIME_SETTLE_POLL_MS);
   }
 
   function startTimer(): void {
@@ -228,6 +240,8 @@ export function composeWorld(deps: {
       pendingPlays.length = 0;
       stopTimer?.();
       stopTimer = null;
+      if (settleTimer !== null) clearTimeout(settleTimer);
+      settleTimer = null;
     },
   };
 }
