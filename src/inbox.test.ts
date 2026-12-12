@@ -255,6 +255,7 @@ describe("child threads", () => {
         thread({ id: "other", parentThreadId: "elsewhere" }),
       ],
       "parent",
+      { field: "created", direction: "ascending" },
     );
     expect(children.map((t) => t.id)).toEqual(["a", "b"]);
   });
@@ -320,9 +321,12 @@ describe("child threads", () => {
       thread({ id: "b", parentThreadId: "parent", createdAt: 10 }),
       thread({ id: "a", parentThreadId: "parent", createdAt: 10 }),
     ];
-    expect(childrenOf(threads, "parent").map((t) => t.id)).toEqual(["a", "b"]);
+    const oldestFirst = { field: "created", direction: "ascending" } as const;
     expect(
-      childrenOf([...threads].reverse(), "parent").map((t) => t.id),
+      childrenOf(threads, "parent", oldestFirst).map((t) => t.id),
+    ).toEqual(["a", "b"]);
+    expect(
+      childrenOf([...threads].reverse(), "parent", oldestFirst).map((t) => t.id),
     ).toEqual(["a", "b"]);
   });
 
