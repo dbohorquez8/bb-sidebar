@@ -175,7 +175,11 @@ function foldRules(
   else if (event.kind === "turn-failed") outcome = { ...previous, status: sticky ? previous.status : null };
   else if (event.kind === "context-cleared") outcome = { status: null, label: null };
   else if (event.kind === "turn-ended") {
-    outcome = evaluateRuleEvent(document, { ...previous, status: null }, { kind: "reply", text: event.finalReply });
+    // Only a batch's newest reply text is fetched. An earlier turn in the batch takes the
+    // verdict its last agent message left on the record (WS-207).
+    outcome = event.finalReply === null
+      ? { ...previous, status: base.closing ?? null }
+      : evaluateRuleEvent(document, { ...previous, status: null }, { kind: "reply", text: event.finalReply });
     if (sticky) outcome = { ...outcome, status: "needs-you" };
   } else if (event.kind === "step-invoked") {
     outcome = evaluateRuleEvent(document, previous, { kind: "skill", skill: event.step });
