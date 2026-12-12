@@ -68,8 +68,10 @@ function isWorking(thread: AutoSettleThread): boolean {
 function cannotAutoSettle(
   lifecycle: AutoSettleLifecycleState | null,
   thread: AutoSettleThread,
+  laneHeld: boolean,
 ): boolean {
   return (
+    laneHeld ||
     thread.pinnedAt !== null ||
     !canPark({
       hasPendingInteraction: thread.hasPendingInteraction,
@@ -85,10 +87,11 @@ function cannotAutoSettle(
 export function autoSettleNeedsPullRequest(
   lifecycle: AutoSettleLifecycleState | null,
   thread: AutoSettleThread,
+  laneHeld = false,
 ): boolean {
   return (
     lifecycle?.settledOverride == null &&
-    !cannotAutoSettle(lifecycle, thread)
+    !cannotAutoSettle(lifecycle, thread, laneHeld)
   );
 }
 
@@ -116,17 +119,20 @@ export function decideAutoSettle({
   pullRequest,
   settings,
   thread,
+  laneHeld = false,
 }: {
   lifecycle: AutoSettleLifecycleState | null;
   now: number;
   pullRequest: AutoSettlePullRequest;
   settings: AutoSettleSettings;
   thread: AutoSettleThread;
+  /** The thread belongs to a lane that is stopped or queued: never auto-settled (WS-399). */
+  laneHeld?: boolean;
 }): AutoSettleDecision {
   if (lifecycle?.settledOverride != null) return "keep";
 
   const isAutomaticallySettled = lifecycle?.settledAt != null;
-  if (cannotAutoSettle(lifecycle, thread)) {
+  if (cannotAutoSettle(lifecycle, thread, laneHeld)) {
     return isAutomaticallySettled ? "unsettle" : "keep";
   }
 

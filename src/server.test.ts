@@ -12,7 +12,7 @@ const createFakePluginHost = (options: Parameters<typeof createHost>[0]) => {
   // The plugin subscribes to thread events for context usage; the fake host has no event bus.
   const result = createHost({
     ...options,
-    sdk: { ...options?.sdk, subscribe: (() => () => {}) as never },
+    sdk: { hosts: { list: async () => [] }, ...options?.sdk, subscribe: (() => () => {}) as never },
   });
   if (!options?.sdk?.threads?.list) {
     result.harness.inspection.sdk.stub("threads.list", async (args: Parameters<BbPluginApi["sdk"]["threads"]["list"]>[0]) => {

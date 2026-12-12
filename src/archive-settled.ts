@@ -7,13 +7,14 @@ export const MAX_ARCHIVE_SETTLED_AFTER_DAYS = 365;
 const DAY_MS = 24 * 60 * 60 * 1_000;
 
 /** Why a settled tree was left alone. The sidebar shows it next to the thread. */
-export type ArchiveHoldReason = "running" | "unsaved-work" | "unchecked-work" | "active-child";
+export type ArchiveHoldReason = "running" | "unsaved-work" | "unchecked-work" | "active-child" | "lane-held";
 
 export const ARCHIVE_HOLD_LABEL: Record<ArchiveHoldReason, string> = {
   running: "running",
   "unsaved-work": "unsaved work",
   "unchecked-work": "not checked",
   "active-child": "child active",
+  "lane-held": "lane stopped",
 };
 
 export const ARCHIVE_HOLD_TOOLTIP: Record<ArchiveHoldReason, string> = {
@@ -21,6 +22,7 @@ export const ARCHIVE_HOLD_TOOLTIP: Record<ArchiveHoldReason, string> = {
   "unsaved-work": "Not archived: a folder in this tree has unsaved or unmerged work",
   "unchecked-work": "Not archived: BB could not check a folder in this tree for unsaved work",
   "active-child": "Not archived: a child thread is not settled yet",
+  "lane-held": "Not archived: its lane is stopped or queued and will be continued",
 };
 
 export interface ArchiveHold {
@@ -65,12 +67,15 @@ export function selectArchiveCandidates({
   now,
   settledAtOf,
   isSettled,
+  isLaneHeld = () => false,
 }: {
   threads: readonly ArchiveTreeThread[];
   afterDays: number;
   now: number;
   settledAtOf: (threadId: string) => number | null;
   isSettled: (threadId: string) => boolean;
+  /** True for a thread of a lane that is stopped or queued (WS-399). Holds its whole tree. */
+  isLaneHeld?: (threadId: string) => boolean;
 }): ArchiveCandidate[] {
   if (afterDays <= 0) return [];
   const known = new Set(threads.map((thread) => thread.id));
@@ -84,6 +89,11 @@ export function selectArchiveCandidates({
     const holds: ArchiveHold[] = treeIds
       .filter((id) => !isSettled(id))
       .map((threadId) => ({ threadId, reason: "active-child" as const }));
+    // A lane that is stopped or queued is still to be continued: however long
+    // its tree has stood settled, it is never archived (WS-399).
+    for (const threadId of treeIds) {
+      if (isLaneHeld(threadId)) holds.unshift({ threadId, reason: "lane-held" });
+    }
     candidates.push({ rootId: root.id, treeIds, holds });
   }
   return candidates;

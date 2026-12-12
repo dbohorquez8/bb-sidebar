@@ -21,6 +21,9 @@ export const orchGroupEntrySchema = z.discriminatedUnion("readable", [
     mtimeMs: z.number(),
     caller: z.string().min(1),
     epic: z.string().nullable(),
+    // WS-399: "stopped" or "queued" while the lane waits to continue; null otherwise.
+    // Optional so a host that predates the field still parses (it holds nothing).
+    laneState: z.enum(["stopped", "queued"]).nullable().optional(),
     tickets: z.array(orchTicketSchema).max(500),
   }),
 ]);

@@ -71,5 +71,10 @@ export function parseLedger(content: string, groupId: string, mtimeMs: number): 
     seen.add(id);
     reduced.push(reduceTicket(id, Object.hasOwn(states, id) ? states[id] : undefined));
   }
-  return { readable: true, groupId, mtimeMs, caller, epic: isEpicId(header.epic) ? header.epic : null, tickets: reduced };
+  // An ended lane holds nothing: close settles its threads (WS-399, AID-1467).
+  const laneState =
+    header.ended == null && (header.lane_state === "stopped" || header.lane_state === "queued")
+      ? header.lane_state
+      : null;
+  return { readable: true, groupId, mtimeMs, caller, epic: isEpicId(header.epic) ? header.epic : null, laneState, tickets: reduced };
 }

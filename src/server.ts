@@ -16,6 +16,7 @@ import {
 } from "./auto-settle";
 import { runThreadTasks } from "./thread-tasks";
 import { threadTreeIds } from "./thread-tree";
+import { laneHeldThreadIds } from "./lane-hold";
 import {
   MAX_ARCHIVE_SETTLED_AFTER_DAYS,
   MIN_ARCHIVE_SETTLED_AFTER_DAYS,
@@ -710,7 +711,7 @@ export const bbSidebarRpcContract = defineRpcContract({
           z.object({
             rootId: z.string(),
             threadId: z.string(),
-            reason: z.enum(["running", "unsaved-work", "unchecked-work", "active-child"]),
+            reason: z.enum(["running", "unsaved-work", "unchecked-work", "active-child", "lane-held"]),
             since: z.number(),
           }).strict(),
         ),
@@ -888,6 +889,17 @@ function iconMimeType(path: string, reported: string): string {
 export default async function plugin(bb: BbPluginApi) {
   const getOpenPorts = createPortDiscovery(bb);
   const { getOrchestratorGroups } = createOrchestratorGroups(bb);
+  // The lane records of every connected host. `null` when they could not be
+  // read: the callers then settle and archive nothing this run, because a
+  // stopped lane must never lose its threads to a failed read (WS-399).
+  const readLaneRecords = async () => {
+    try {
+      const { hosts } = await getOrchestratorGroups();
+      return hosts.flatMap((host) => host.groups);
+    } catch {
+      return null;
+    }
+  };
   const threadPortActions = createThreadPortActions(bb);
   const threadPullRequests = createThreadPullRequests(bb);
   const regenerateTitle = createTitleRegenerator(bb);
@@ -1856,6 +1868,9 @@ export default async function plugin(bb: BbPluginApi) {
       const lifecycleByThreadId = new Map(
         readAll().map((row) => [row.threadId, row]),
       );
+      const laneRecords = await readLaneRecords();
+      const laneHeld = () => laneHeldThreadIds(laneRecords ?? [], threads);
+      let held = laneHeld();
       const environmentIds = [
         ...new Set(
           threads.flatMap((thread) => {
@@ -1864,6 +1879,7 @@ export default async function plugin(bb: BbPluginApi) {
               !autoSettleNeedsPullRequest(
                 lifecycleByThreadId.get(thread.id) ?? null,
                 thread,
+                held.has(thread.id),
               )
             ) {
               return [];
@@ -1881,8 +1897,9 @@ export default async function plugin(bb: BbPluginApi) {
         ),
         onMerge: configured.autoSettleOnMerge,
       };
-      const decide = (keepThreadIds: ReadonlySet<string>) =>
-        threads.flatMap((thread) => {
+      const decide = (keepThreadIds: ReadonlySet<string>) => {
+        held = laneHeld();
+        return threads.flatMap((thread) => {
           if (keepThreadIds.has(thread.id) || (thread.visibility === "hidden" && thread.parentThreadId === null)) return [];
           // Re-read after every lookup so a concurrent Park action wins.
           const row = readOne(thread.id);
@@ -1897,11 +1914,13 @@ export default async function plugin(bb: BbPluginApi) {
                   }),
             settings: policySettings,
             thread,
+            laneHeld: held.has(thread.id),
           });
-          return decision === "keep"
-            ? []
-            : [{ decision, row, threadId: thread.id }];
+          // No lane record, no settling: an unread record may hold this thread.
+          if (decision === "keep" || (decision === "settle" && laneRecords === null)) return [];
+          return [{ decision, row, threadId: thread.id }];
         });
+      };
       let changes = decide(new Set());
       // Settling stops the runtime, which kills what its agent left running in
       // the background, and bb cannot see that work when the provider does not
@@ -2044,6 +2063,9 @@ export default async function plugin(bb: BbPluginApi) {
   // Reads the tree again right before archiving it.
   const stillArchivable = async (candidate: ArchiveCandidate, settledAt: number | null | undefined, afterDays: number) => {
     const threads = await loadPolicyThreads(true);
+    const laneRecords = await readLaneRecords();
+    if (laneRecords === null) return false;
+    const held = laneHeldThreadIds(laneRecords, threads);
     const byId = new Map(threads.map((thread) => [thread.id, thread]));
     const rows = new Map(readAll().map((row) => [row.threadId, row]));
     const now = Date.now();
@@ -2056,6 +2078,7 @@ export default async function plugin(bb: BbPluginApi) {
         const thread = byId.get(id);
         return thread !== undefined && resolveShelf(rows.get(id) ?? undefined, threadSignals(thread), now) === "settled";
       },
+      isLaneHeld: (id) => held.has(id),
     }).find((next) => next.rootId === candidate.rootId);
     if (!fresh || fresh.holds.length > 0 || rows.get(candidate.rootId)?.settledAt !== settledAt) return false;
     const checked = new Set(candidate.treeIds);
@@ -2078,7 +2101,11 @@ export default async function plugin(bb: BbPluginApi) {
         for (const id of clearArchiveHolds(new Set())) bb.realtime.publish(LIFECYCLE_CHANNEL, { threadId: id });
         return { archivedThreadIds, heldRootIds };
       }
+      const laneRecords = await readLaneRecords();
+      // An unread lane record may hold any thread: archive nothing this run.
+      if (laneRecords === null) return { archivedThreadIds, heldRootIds };
       const threads = await loadPolicyThreads(true);
+      const held = laneHeldThreadIds(laneRecords, threads);
       const byId = new Map(threads.map((thread) => [thread.id, thread]));
       const now = Date.now();
       const rows = new Map(readAll().map((row) => [row.threadId, row]));
@@ -2092,6 +2119,7 @@ export default async function plugin(bb: BbPluginApi) {
         now,
         settledAtOf: (id) => rows.get(id)?.settledAt ?? null,
         isSettled,
+        isLaneHeld: (id) => held.has(id),
       });
       const folderStates = new Map<string, Promise<"clean" | "dirty" | "unknown">>();
       const folderState = (environmentId: string) => {
