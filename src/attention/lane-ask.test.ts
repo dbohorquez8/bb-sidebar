@@ -10,7 +10,7 @@ const askOf = (text: string) => foldHistory([reply(1, text)], defaultRules()).ne
 
 describe("WS-395 lane ask", () => {
   it("takes the question sentence of the block, as plain text", () => {
-    expect(askOf(`Done.\n\n${MARK} The pass is ready. Which \`card\` shows [first](a.html)? Reply `a`.")).toBe("Which card shows first?");
+    expect(askOf(`Done.\n\n${MARK} The pass is ready. Which \`card\` shows [first](a.html)? Reply \`a\`.`)).toBe("Which card shows first?");
   });
 
   it("takes the first sentence when the block asks no question", () => {
