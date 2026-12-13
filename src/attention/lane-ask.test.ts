@@ -3,6 +3,7 @@ import { cardFor, defaultRules, foldHistory } from "./card";
 
 // The marker is assembled: a Workspace check forbids it as a literal in tracked files (WS-104).
 const MARK = `**${"Needs You"}**`;
+const OPTION = `**${"(A)"}`;
 
 // WS-395: the ask on a lane card is the question sentence of the thread's Needs You block.
 const reply = (seq: number, text: string) => ({ seq, createdAt: seq * 1000, type: "item/completed", data: { item: { type: "agentMessage", text } } }) as never;
@@ -14,7 +15,7 @@ describe("WS-395 lane ask", () => {
   });
 
   it("reads the whole paragraph of the block, up to the options", () => {
-    expect(askOf(`${MARK} The design is ready.\nWhich variant\nshould ship?\n**(A) One** - why?`)).toBe("Which variant should ship?");
+    expect(askOf(`${MARK} The design is ready.\nWhich variant\nshould ship?\n${OPTION} One** - why?`)).toBe("Which variant should ship?");
   });
 
   it("takes the first sentence when the block asks no question", () => {
