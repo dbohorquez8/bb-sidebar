@@ -198,15 +198,30 @@ function lineStatuses(document: AttentionRulesDocument | null | undefined, text:
   });
 }
 
-/** The closing verdict of a message (its last matching line) and whether any line is a Needs You block. */
+const ASK_MAX = 200;
+
+/** WS-395: the question sentence of the block that starts at `lines[at]`, as plain text; the first sentence when it asks no question. */
+function askSentence(lines: readonly string[], at: number): string | null {
+  const unmarked = lines[at].replace(/^\s*\*\*[^*]*\*\*\s*/, "");
+  const text = (unmarked.trim() !== "" ? unmarked : lines.slice(at + 1).find((line) => line.trim() !== "") ?? "")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\*\*|`/g, "")
+    .trim();
+  const sentences = text.split(/(?<=[.?!])\s+(?=[A-Z0-9"'(\[])/);
+  const sentence = sentences.find((s) => s.endsWith("?")) ?? sentences[0];
+  return sentence === "" ? null : sentence.slice(0, ASK_MAX);
+}
+
+/** The closing verdict of a message (its last matching line), whether any line is a Needs You block, and that block's ask. */
 function readAgentMessage(
   document: AttentionRulesDocument | null | undefined,
   text: string,
-): { closing: StateRuleKind | null; hasNeedsYouBlock: boolean } {
+): { closing: StateRuleKind | null; hasNeedsYouBlock: boolean; ask: string | null } {
   const statuses = lineStatuses(document, text);
   let closing: StateRuleKind | null = null;
   for (const status of statuses) if (status !== null) closing = status;
-  return { closing, hasNeedsYouBlock: statuses.includes("needs-you") };
+  const at = statuses.lastIndexOf("needs-you");
+  return { closing, hasNeedsYouBlock: at >= 0, ask: at >= 0 ? askSentence(text.split(/\r?\n/), at) : null };
 }
 
 /**
@@ -257,7 +272,7 @@ function applyObservedEvent(
     case "turn-requested": {
       // The Owner's own message (not a wake-up) ends a sticky Needs You block (AC-48, AC-50).
       if (!event.byOwner || isWakeMessage(rules, event.text)) return base;
-      return { ...base, latestOwnerAt: event.at, needsYouBlockAt: null };
+      return { ...base, latestOwnerAt: event.at, needsYouBlockAt: null, needsYouAsk: undefined };
     }
     case "turn-started":
       // A new turn has no closing yet; a Needs You block and an end word survive it (AC-41, AC-46).
@@ -282,11 +297,12 @@ function applyObservedEvent(
         closing: message.closing,
         closingEndWord,
         needsYouBlockAt: message.hasNeedsYouBlock ? event.at : base.needsYouBlockAt ?? null,
+        ...(message.hasNeedsYouBlock ? { needsYouAsk: message.ask } : {}),
       };
     }
     case "context-cleared":
       // D-11: /clear ends the sticky Needs You block and the remembered end word.
-      return { ...base, reply: null, clearedAt: event.at, needsYouBlockAt: null, closing: null, closingEndWord: null };
+      return { ...base, reply: null, clearedAt: event.at, needsYouBlockAt: null, needsYouAsk: undefined, closing: null, closingEndWord: null };
     case "background-activity":
       return {
         ...base,

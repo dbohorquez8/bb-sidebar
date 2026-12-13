@@ -34,6 +34,8 @@ export interface CardView {
   hint: string | null;
   /** WS-359: what a Waiting card waits on ("on a test gate"); null on every other card. */
   cause?: string | null;
+  /** WS-395: the question a Needs you thread asks; a lane card gives it a line of its own. */
+  ask?: string | null;
   /** The implementer slice bar, one entry per segment; null when the card has none. */
   bar: BarSegment[] | null;
   /** The muted age after the word; null when none is shown. */

@@ -215,10 +215,13 @@ export function ThreadCard({
   const contextUsage = useThreadContextUsage(thread.id, isVisible);
   const shortModel = shortModelName(model);
   const orchGroup = useOrchGroup(thread);
+  // WS-395: a lane that waits on the Owner gets one extra line with the ask.
+  const laneAsk = orchGroup && view?.card?.word === "Needs you" ? view.card.ask ?? null : null;
   // A thread stays folded until everything under it is done; it unfolds at
   // once when it needs you, fails, or just woke.
   const naturalCompact =
     compactWhenWorking &&
+    !laneAsk &&
     !isWoke &&
     isWorkingTree(thread, childThreads, childrenByParent);
   const compact = isRenaming ? compactAtRenameStart.current : naturalCompact;
@@ -558,12 +561,25 @@ export function ThreadCard({
                   ) : null}
                   <span className="flex min-w-0 items-center justify-end gap-0.5">
                     {!showParkActions ? unpinButton : null}
-                    <StatusOrTime thread={thread} now={now} />
+                    <StatusOrTime thread={thread} now={now} askShown={laneAsk !== null} />
                   </span>
                 </span>
               )}
             </div>
             {showProject ? titleLine : null}
+            {laneAsk !== null ? (
+              <div
+                data-settle-fade=""
+                data-lane-ask=""
+                className="pointer-events-none relative mt-1 flex h-5 min-w-0 items-center gap-1 text-[12px]/5 font-semibold text-[color:var(--bb-sidebar-status-needs-you)]"
+              >
+                <Icon name="Bell" aria-hidden="true" className="size-3 shrink-0 bb-sidebar-needs-you-bell" />
+                <span className="min-w-0 truncate">{laneAsk}</span>
+                {view?.card?.phase && view.card.timeLabel !== null ? (
+                  <span className="ml-auto shrink-0 text-2xs font-normal tabular-nums text-muted-foreground">{view.card.timeLabel}</span>
+                ) : null}
+              </div>
+            ) : null}
             {/* The workflow stage lives in the status badge, not on its own line. */}
             <div
               data-settle-fade=""

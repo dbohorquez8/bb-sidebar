@@ -78,6 +78,7 @@ export function foldHistory(rows: readonly ThreadEventRowLike[], rules: Attentio
     turnStartedAt: observation?.turnStartedAt ?? null,
     turnEndedAt: observation?.turnEndedAt ?? null,
     needsYouBlockAt: observation?.needsYouBlockAt ?? null,
+    needsYouAsk: observation?.needsYouAsk,
     closing: observation?.closing ?? null,
     closingEndWord: observation?.closingEndWord ?? null,
     lastActivityAt: observation?.lastActivityAt ?? null,
@@ -274,7 +275,10 @@ function resolve(input: CardInput): Resolved {
     const savedNeedsYou = reset || superseded ? null : (input.saved?.needsYouAt ?? null);
     const stickyNeedsYou = savedNeedsYou !== null && (cutoffAt === null || savedNeedsYou > cutoffAt);
     const fileNeedsYou = state === "Needs you" && file !== null && fileCountsAfter(file.updatedMs, cutoffAt);
-    if (pending || hf.needsYouBlockAt !== null || stickyNeedsYou || fileNeedsYou) return out(mk("needs-you", "Needs you", { phase: phaseText }));
+    if (pending || hf.needsYouBlockAt !== null || stickyNeedsYou || fileNeedsYou) {
+      const ask = hf.needsYouBlockAt === null ? null : hf.needsYouAsk;
+      return out({ ...mk("needs-you", "Needs you", { phase: phaseText }), ...(ask ? { ask } : {}) });
+    }
   }
 
   // ================================================================ step 2: Failed, while the turn is not running

@@ -71,6 +71,8 @@ export interface HistoryFacts {
   turnEndedAt: number | null;
   /** Latest agent message with a Needs You block after latestOwnerAt and clearedAt (AC-46, AC-47). */
   needsYouBlockAt: number | null;
+  /** WS-395: the question sentence of that block, for the lane card's ask line. The one piece of reply text kept. */
+  needsYouAsk?: string | null;
   /** The closing verdict of the turn's last agent message, from the rules document's state rules. */
   closing: StateRuleKind | null;
   /** An end word from a closing marker, kept per AC-41 until /clear or a later end word. */
@@ -78,7 +80,7 @@ export interface HistoryFacts {
   lastActivityAt: number | null;
 }
 
-export interface ThreadObservation extends Partial<Pick<HistoryFacts, "latestOwnerAt" | "clearedAt" | "needsYouBlockAt" | "closing" | "closingEndWord">> {
+export interface ThreadObservation extends Partial<Pick<HistoryFacts, "latestOwnerAt" | "clearedAt" | "needsYouBlockAt" | "needsYouAsk" | "closing" | "closingEndWord">> {
   /** 3: adds the history fields of WS-268 and `item/completed` rows (D-13). */
   v: 3;
   threadId: string;

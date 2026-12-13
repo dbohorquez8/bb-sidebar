@@ -179,10 +179,13 @@ function attentionLabelClass(status: ResolvedStatus): string {
 export function StatusOrTime({
   thread: listedThread,
   now,
+  askShown = false,
 }: {
   thread: PluginSidebarThread;
   /** Quantized clock, shared by every row in one render. */
   now: number;
+  /** WS-395: the card already shows the ask on its own line, so the slot keeps the lane's stage. */
+  askShown?: boolean;
 }) {
   const attention = useContext(AttentionContext);
   const view = attention?.viewFor(listedThread.id) ?? null;
@@ -193,7 +196,7 @@ export function StatusOrTime({
   // than branching inside this one, before calling the fallback's hooks —
   // keeps every render of this component itself hook-free past this point.
   if (view) {
-    return <AttentionStatusOrTime thread={listedThread} view={view} now={now} />;
+    return <AttentionStatusOrTime thread={listedThread} view={view} now={now} askShown={askShown} />;
   }
   return <FallbackStatusOrTime thread={listedThread} now={now} />;
 }
@@ -202,10 +205,12 @@ function AttentionStatusOrTime({
   thread: listedThread,
   view,
   now,
+  askShown,
 }: {
   thread: PluginSidebarThread;
   view: AttentionView;
   now: number;
+  askShown: boolean;
 }) {
   const descriptionId = useId();
   if (view.card) {
@@ -217,10 +222,15 @@ function AttentionStatusOrTime({
         </span>
       );
     }
-    const hasTime = card.timeLabel !== null;
+    // The ask line carries the need and its age, so the slot shows the stage the lane waits in, when it is known.
+    const shown: CardView =
+      askShown && card.phase !== null
+        ? { ...card, word: card.phase, text: card.phase, tone: "green", icon: "gear", pill: false, hint: null, timeLabel: null }
+        : card;
+    const hasTime = shown.timeLabel !== null;
     return (
       <CardSlot
-        card={card}
+        card={shown}
         ariaLabel={listedThread.hasPendingInteraction ? card.text : (listedThread.indicatorLabel ?? card.text)}
         describedBy={hasTime ? descriptionId : undefined}
         description={

@@ -105,6 +105,7 @@ function historyOf(observation: ThreadObservation | undefined): HistoryFacts {
     turnStartedAt: observation.turnStartedAt,
     turnEndedAt: observation.turnEndedAt,
     needsYouBlockAt: observation.needsYouBlockAt ?? null,
+    needsYouAsk: observation.needsYouAsk,
     closing: observation.closing ?? null,
     closingEndWord: observation.closingEndWord ?? null,
     lastActivityAt: observation.lastActivityAt,

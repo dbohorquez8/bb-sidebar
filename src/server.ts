@@ -418,6 +418,7 @@ const threadObservationSchema = z.object({
   latestOwnerAt: z.number().nullable().optional(),
   clearedAt: z.number().nullable().optional(),
   needsYouBlockAt: z.number().nullable().optional(),
+  needsYouAsk: z.string().nullable().optional(),
   closing: z.enum(["needs-you", "working", "background", "done", "finalized"]).nullable().optional(),
   closingEndWord: z.enum(["Finalized", "Done"]).nullable().optional(),
 });
@@ -434,6 +435,7 @@ const cardViewSchema = z
     pill: z.boolean(),
     hint: z.string().nullable(),
     cause: z.string().nullable().optional(),
+    ask: z.string().nullable().optional(),
     bar: z.array(z.enum(["green", "pulsing", "empty"])).nullable(),
     timeLabel: z.string().nullable(),
     phase: z.string().nullable(),
