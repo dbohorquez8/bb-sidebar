@@ -152,6 +152,8 @@ interface Resolved {
   reset: boolean;
   /** The file's Needs you that counts (C2), with its `updated` ms. */
   fileNeedsYouAt: number | null;
+  /** WS-274: a later file write in the turn of the remembered Needs you replaced it, so the memory drops it. */
+  superseded: boolean;
   isChild: boolean;
 }
 
@@ -193,6 +195,17 @@ function resolve(input: CardInput): Resolved {
     }
   }
   const reset = clearedFile || file !== null && file.phase === null && file.state === null && file.counts === null && file.stateCheck === "unchecked";
+
+  // WS-274: a file Needs you that the file itself takes back in the same turn was a passing write, not an open question.
+  // A later turn's write does not take it back (WS-268 sticky); a Needs You block holds the card by itself.
+  const rememberedAt = input.saved?.needsYouAt ?? null;
+  const superseded =
+    rememberedAt !== null &&
+    file !== null &&
+    rawState !== "Needs you" &&
+    turnStartedAt !== null &&
+    wholeSecond(rememberedAt) >= wholeSecond(turnStartedAt) &&
+    fileCountsAfter(file.updatedMs, rememberedAt);
 
   // ---- children first (the lift, the hint and the bar read them)
   const kids = (input.children ?? []).map((child) =>
@@ -240,6 +253,7 @@ function resolve(input: CardInput): Resolved {
     running: flags.running ?? false,
     endWord,
     reset,
+    superseded,
     fileNeedsYouAt: !isChild && state === "Needs you" && file !== null && fileCountsAfter(file.updatedMs, cutoffAt) ? file.updatedMs : null,
     isChild,
   });
@@ -255,7 +269,7 @@ function resolve(input: CardInput): Resolved {
       fileCountsAfter(file.updatedMs, turnStartedAt);
     if (askBlock || askFile) return out(mk("asking", "Asking"), { asks: true });
   } else {
-    const savedNeedsYou = reset ? null : (input.saved?.needsYouAt ?? null);
+    const savedNeedsYou = reset || superseded ? null : (input.saved?.needsYouAt ?? null);
     const stickyNeedsYou = savedNeedsYou !== null && (cutoffAt === null || savedNeedsYou > cutoffAt);
     const fileNeedsYou = state === "Needs you" && file !== null && fileCountsAfter(file.updatedMs, cutoffAt);
     if (pending || hf.needsYouBlockAt !== null || stickyNeedsYou || fileNeedsYou) return out(mk("needs-you", "Needs you", { phase: phaseText }));
@@ -342,7 +356,7 @@ export function nextMemory(input: CardInput, card: CardView): SavedMemory {
   const hf = input.historyFacts ?? foldHistory(input.history ?? [], input.rules === undefined ? defaultRules() : input.rules);
   const cutoff = Math.max(hf.latestOwnerAt ?? -Infinity, hf.clearedAt ?? -Infinity);
   let needsYouAt: number | null = input.saved?.needsYouAt ?? null;
-  if (needsYouAt !== null && needsYouAt <= cutoff) needsYouAt = null;
+  if (needsYouAt !== null && (needsYouAt <= cutoff || r.superseded)) needsYouAt = null;
   if (r.isChild) needsYouAt = null;
   else if (needsYouAt === null && r.fileNeedsYouAt !== null) needsYouAt = r.fileNeedsYouAt;
   return { endWord: card.word === "Handing over" ? null : r.endWord, needsYouAt };
