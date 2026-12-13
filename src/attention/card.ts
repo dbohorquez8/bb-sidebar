@@ -204,8 +204,10 @@ function resolve(input: CardInput): Resolved {
     file !== null &&
     rawState !== "Needs you" &&
     turnStartedAt !== null &&
-    wholeSecond(rememberedAt) >= wholeSecond(turnStartedAt) &&
-    fileCountsAfter(file.updatedMs, rememberedAt);
+    // Stamps are whole seconds. The turn's own second may hold the previous turn's write, so it does not count (sticky).
+    fileCountsAfter(rememberedAt, turnStartedAt) &&
+    // The same stamp with another state is an overwrite within that second.
+    file.updatedMs >= rememberedAt;
 
   // ---- children first (the lift, the hint and the bar read them)
   const kids = (input.children ?? []).map((child) =>

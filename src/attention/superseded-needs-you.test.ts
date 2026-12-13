@@ -42,6 +42,16 @@ describe("WS-274 superseded file Needs you", () => {
     expect(after).toMatchObject({ word: "Needs you", saved: { needsYouAt: at("14:50:32") } });
   });
 
+  it("drops it when the overwrite lands in the same second", () => {
+    const after = read({ ...midTurn, file: file("Waiting", "14:50:32") }, read(midTurn).saved);
+    expect(after.saved.needsYouAt).toBeNull();
+  });
+
+  it("keeps it when the next turn starts in the second of the write", () => {
+    const input = { file: file("Waiting", "14:50:33"), historyFacts: history("14:50:32.900") };
+    expect(read(input, read(midTurn).saved).saved.needsYouAt).toBe(at("14:50:32"));
+  });
+
   it("keeps the card on Needs you when a reply holds a Needs You block", () => {
     const input = { file: file("Waiting", "14:50:58"), historyFacts: history("14:49:31", at("14:50:40")) };
     expect(read(input, read(midTurn).saved).word).toBe("Needs you");
