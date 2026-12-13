@@ -4,7 +4,7 @@ import { cardFor, nextMemory, type CardInput, type SavedMemory } from "./card";
 // WS-274: a status-file Needs you that the same turn overwrites is not remembered.
 const at = (time: string): number => Date.parse(`2026-11-28T${time}Z`);
 const file = (state: string, time: string): string =>
-  ["---", "kind: implementer", "phase:", `state: ${state}`, "counts:", "state-check: checked", `updated: 2026-11-28T${time}Z`, "---", ""].join("\n");
+  ["---", "kind: implementer", "role:", "phase:", `state: ${state}`, "state-check: verified", "counts:", `updated: 2026-11-28T${time}Z`, "---", ""].join("\n");
 
 const history = (turnStartedAt: string, needsYouBlockAt: number | null = null): CardInput["historyFacts"] => ({
   latestOwnerAt: at("14:49:30"),
