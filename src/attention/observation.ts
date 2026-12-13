@@ -202,8 +202,14 @@ const ASK_MAX = 200;
 
 /** WS-395: the question sentence of the block that starts at `lines[at]`, as plain text; the first sentence when it asks no question. */
 function askSentence(lines: readonly string[], at: number): string | null {
-  const unmarked = lines[at].replace(/^\s*\*\*[^*]*\*\*\s*/, "");
-  const text = (unmarked.trim() !== "" ? unmarked : lines.slice(at + 1).find((line) => line.trim() !== "") ?? "")
+  const rest = [lines[at].replace(/^\s*\*\*[^*]*\*\*/, ""), ...lines.slice(at + 1)];
+  const start = rest.findIndex((line) => line.trim() !== "");
+  if (start < 0) return null;
+  // The block's paragraph: it ends at a blank line or at the first lettered option.
+  const end = rest.findIndex((line, index) => index > start && (line.trim() === "" || /^\s*\*\*\(/.test(line)));
+  const text = rest.slice(start, end < 0 ? rest.length : end)
+    .map((line) => line.trim())
+    .join(" ")
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/\*\*|`/g, "")
     .trim();

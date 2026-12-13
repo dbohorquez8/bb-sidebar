@@ -13,6 +13,10 @@ describe("WS-395 lane ask", () => {
     expect(askOf(`Done.\n\n${MARK} The pass is ready. Which \`card\` shows [first](a.html)? Reply \`a\`.`)).toBe("Which card shows first?");
   });
 
+  it("reads the whole paragraph of the block, up to the options", () => {
+    expect(askOf(`${MARK} The design is ready.\nWhich variant\nshould ship?\n**(A) One** - why?`)).toBe("Which variant should ship?");
+  });
+
   it("takes the first sentence when the block asks no question", () => {
     expect(askOf(`${MARK} Approve the merge of WS-1.2 today. Reply \`a\`.`)).toBe("Approve the merge of WS-1.2 today.");
   });
