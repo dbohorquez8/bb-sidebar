@@ -239,9 +239,14 @@ export function createAttentionObserver(
       // WS-395: a record stored before the ask was kept has an open block and no ask. Read the history
       // once for the ask alone; the rest of the record stays as it is.
       if (next.needsYouBlockAt != null && next.needsYouAsk === undefined) {
-        let history = emptyObservation(threadId, now(), rulesDocumentVersion(rules));
-        for (const event of rowsToObservationEvents(await readCold(threadId))) history = applyObservationEvent(history, threadId, event, rules);
-        next = { ...next, needsYouAsk: history.needsYouAsk ?? null };
+        // A failed read leaves the ask unset for the next sync and never drops this one.
+        try {
+          let history = emptyObservation(threadId, now(), rulesDocumentVersion(rules));
+          for (const event of rowsToObservationEvents(await readCold(threadId))) history = applyObservationEvent(history, threadId, event, rules);
+          next = { ...next, needsYouAsk: history.needsYouAsk ?? null };
+        } catch {
+          // Retried on the next sync.
+        }
       }
     } catch {
       return { result: "unavailable", newestAt: null, observedAt: null };
