@@ -45,7 +45,9 @@ describe("fetchThreadModel", () => {
     expect(await fetchThreadModel(rpc, "a", "r")).toBeNull();
     expect(await fetchThreadModel(rpc, "gone", "r")).toBeNull();
     models.a = "claude-fable-5-2";
+    models.gone = "claude-sonnet-5-5";
     expect(await fetchThreadModel(rpc, "a", "r")).toBe("claude-fable-5-2");
-    expect(calls).toEqual(["a", "gone", "a"]);
+    expect(await fetchThreadModel(rpc, "gone", "r")).toBe("claude-sonnet-5-5");
+    expect(calls).toEqual(["a", "gone", "a", "gone"]);
   });
 });

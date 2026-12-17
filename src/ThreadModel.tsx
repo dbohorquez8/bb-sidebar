@@ -48,8 +48,13 @@ export function fetchThreadModel(
 
   cache.set(key, { model: null, promise });
   void promise.then((model) => {
-    if (model) cache.set(key, { model, promise: null });
-    else cache.delete(key);
+    if (model) {
+      // Keep one revision per thread, so a long session holds no stale entries.
+      for (const other of cache.keys()) {
+        if (other !== key && other.startsWith(`${threadId}:`)) cache.delete(other);
+      }
+      cache.set(key, { model, promise: null });
+    } else cache.delete(key);
   });
   return promise;
 }
