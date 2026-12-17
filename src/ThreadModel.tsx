@@ -12,23 +12,44 @@ interface CacheEntry {
 
 const cache = new Map<string, CacheEntry>();
 
-function cacheKey(threadId: string, revision: number): string {
+/**
+ * The cache key names the thread and the revision of what the card shows. The
+ * revision must change whenever the thread's model may have changed (a new
+ * turn changes the thread's `updatedAt`); a key that stays the same for the
+ * session pins the first answer, even after the model changed (WS-464).
+ */
+function cacheKey(threadId: string, revision: string): string {
   return `${threadId}:${revision}`;
 }
 
-function fetchModel(rpc: RpcClient, threadId: string, revision: number): Promise<string | null> {
+/** Test hook: forget every cached model. */
+export function clearThreadModelCache(): void {
+  cache.clear();
+}
+
+/**
+ * Fetch one thread's own model once per `(threadId, revision)`. Only a model
+ * is cached: a failed or empty answer is asked again on the next render.
+ */
+export function fetchThreadModel(
+  rpc: Pick<RpcClient, "call">,
+  threadId: string,
+  revision: string,
+): Promise<string | null> {
   const key = cacheKey(threadId, revision);
   const existing = cache.get(key);
   if (existing?.promise) return existing.promise;
+  if (existing?.model) return Promise.resolve(existing.model);
 
   const promise = rpc
     .call("getThreadExecutionDetails", { threadId })
     .then((details) => details?.model ?? null)
     .catch(() => null);
 
-  cache.set(key, { model: existing?.model ?? null, promise });
+  cache.set(key, { model: null, promise });
   void promise.then((model) => {
-    cache.set(key, { model, promise: null });
+    if (model) cache.set(key, { model, promise: null });
+    else cache.delete(key);
   });
   return promise;
 }
@@ -41,7 +62,7 @@ function fetchModel(rpc: RpcClient, threadId: string, revision: number): Promise
 export function useThreadModel(
   threadId: string,
   enabled: boolean,
-  revision: number,
+  revision: string,
 ): string | null {
   const rpc = useRpc<typeof bbSidebarRpcContract>();
   const key = cacheKey(threadId, revision);
@@ -51,7 +72,7 @@ export function useThreadModel(
     setModel(cache.get(key)?.model ?? null);
     if (!enabled) return;
     let cancelled = false;
-    void fetchModel(rpc, threadId, revision).then((result) => {
+    void fetchThreadModel(rpc, threadId, revision).then((result) => {
       if (!cancelled) setModel(result);
     });
     return () => {
@@ -71,7 +92,7 @@ export function ThreadModelText({
 }: {
   threadId: string;
   enabled: boolean;
-  revision: number;
+  revision: string;
 }): React.ReactElement | null {
   const model = useThreadModel(threadId, enabled, revision);
   const short = shortModelName(model);

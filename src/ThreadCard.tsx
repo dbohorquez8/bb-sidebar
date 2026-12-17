@@ -210,7 +210,8 @@ export function ThreadCard({
   // it starts from does not disappear when the cursor leaves the row.
   const holdParkActions = isSnoozeOpen || isSettling;
   const childListId = useId();
-  const modelRevision = view?.since ?? 0;
+  // A new turn moves `updatedAt`, so a model change refetches the label (WS-464).
+  const modelRevision = `${view?.since ?? 0}:${thread.updatedAt}`;
   const model = useThreadModel(thread.id, isVisible, modelRevision);
   const contextUsage = useThreadContextUsage(thread.id, isVisible);
   const shortModel = shortModelName(model);
