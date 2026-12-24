@@ -8629,10 +8629,10 @@ it("draws each machine's own icon on its cards and the default for the rest", as
     },
     rpc: {
       getSidebarSettings: () => ({ ...defaultSidebarSettings, inactiveThreadsEnabled: false, machineIcon: "Home" }),
-      listMachineIcons: () => ({ machines: [
+      listMachines: () => ({ machines: [
         { id: "host_a", name: "Desk", icon: "Laptop" },
         { id: "host_b", name: "Other", icon: null },
-      ] }),
+      ], defaultIcon: "Home" }),
       listLifecycle: () => ({ rows: [] }),
     },
   });

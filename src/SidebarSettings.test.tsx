@@ -179,7 +179,10 @@ it("gives each machine its own icon and puts one back on the default", async () 
     ...extraRpc,
     getSidebarSettings: () => ({ ...DEFAULT_SIDEBAR_SETTINGS, machineIcon: "Home" }),
     updateSidebarSettings: () => DEFAULT_SIDEBAR_SETTINGS,
-    listMachineIcons: () => ({ machines }),
+    listMachines: () => ({
+      machines: machines.map((machine) => ({ ...machine, kind: "bb", detail: "A machine", connected: true, lastSeenAt: null })),
+      defaultIcon: "Home",
+    }),
     setMachineIcon: (raw: unknown) => {
       const input = raw as { hostId: string; icon: string | null };
       calls.push(input);
@@ -187,15 +190,17 @@ it("gives each machine its own icon and puts one back on the default", async () 
       return { ok: true };
     },
   } });
+  const shown = (name: string) => screen.getByRole("button", { name: `Icon for ${name}` }).querySelector("[data-machine-icon]")?.getAttribute("data-machine-icon");
   // A machine without its own icon shows the default.
-  fireEvent.click(await screen.findByRole("button", { name: "Machine icon for Desk: Home" }));
-  fireEvent.click(within(screen.getByRole("radiogroup", { name: "Machine icon for Desk" })).getByRole("radio", { name: "Cloud" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Icon for Desk" }));
+  expect(shown("Desk")).toBe("Home");
+  fireEvent.click(within(screen.getByRole("radiogroup")).getByRole("radio", { name: "Cloud" }));
   await waitFor(() => expect(calls).toEqual([{ hostId: "host_1", icon: "Cloud" }]));
-  await screen.findByRole("button", { name: "Machine icon for Desk: Cloud" });
-  expect(screen.getByRole("button", { name: "Machine icon for Travel: Laptop" })).toBeDefined();
+  await waitFor(() => expect(shown("Desk")).toBe("Cloud"));
+  expect(shown("Travel")).toBe("Laptop");
   fireEvent.click(screen.getAllByRole("button", { name: "Use default" })[1]!);
   await waitFor(() => expect(calls.at(-1)).toEqual({ hostId: "host_2", icon: null }));
-  await screen.findByRole("button", { name: "Machine icon for Travel: Home" });
+  await waitFor(() => expect(shown("Travel")).toBe("Home"));
 });
 
 function renderArchiveSettings(initial: Partial<SidebarSettingsValues> = {}) {

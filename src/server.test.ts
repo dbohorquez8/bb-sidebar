@@ -1777,20 +1777,24 @@ describe("project management", () => {
     });
     await plugin(bb);
     disposers.push(() => harness.lifecycle.dispose());
-    await expect(harness.behavior.callRpc("listMachineIcons", {})).resolves.toEqual({ machines: [
+    const icons = async () => ((await harness.behavior.callRpc("listMachines", {})) as { machines: Array<{ id: string; name: string; icon: string | null }> })
+      .machines.map(({ id, name, icon }) => ({ id, name, icon }));
+    // The fake's records carry no lifecycle; a listed machine is one whose setup is finished.
+    for (const listed of hosts) Object.assign(listed, { lifecycle: { phase: "active" } });
+    await expect(icons()).resolves.toEqual([
       { id: "host_1", name: "Desktop", icon: null },
       { id: "host_2", name: "Laptop", icon: null },
-    ] });
+    ]);
     await harness.behavior.callRpc("setMachineIcon", { hostId: "host_2", icon: "Laptop" });
     await harness.behavior.callRpc("setMachineIcon", { hostId: "host_1", icon: "Home" });
     await harness.behavior.callRpc("setMachineIcon", { hostId: "host_1", icon: null });
     expect(harness.inspection.realtimeSignals).toContainEqual({ channel: "machine-icons", payload: { hostId: "host_2" } });
     await expect(harness.behavior.callRpc("setMachineIcon", { hostId: "host_1", icon: "NotAnIcon" })).rejects.toThrow("rpc input validation failed");
     await expect(harness.behavior.callRpc("setMachineIcon", { hostId: "host_9", icon: "Home" })).rejects.toThrow("Host not found");
-    await expect(harness.behavior.callRpc("listMachineIcons", {})).resolves.toEqual({ machines: [
+    await expect(icons()).resolves.toEqual([
       { id: "host_1", name: "Desktop", icon: null },
       { id: "host_2", name: "Laptop", icon: "Laptop" },
-    ] });
+    ]);
   });
 
   it("only offers connected machines without a source and rejects duplicate paths", async () => {

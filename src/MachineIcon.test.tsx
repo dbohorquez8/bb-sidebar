@@ -19,10 +19,10 @@ it("draws a machine's own icon, else the default", async () => {
         <MachineIcon hostId="host_b" aria-label="b" />
       </MachineIconsProvider>
     ),
-  }, {}, { rpc: { listMachineIcons: () => ({ machines: [
+  }, {}, { rpc: { listMachines: () => ({ machines: [
     { id: "host_a", name: "A", icon: "Laptop" },
     { id: "host_b", name: "B", icon: null },
-  ] }) } });
+  ], defaultIcon: "Home" }) } });
   await waitFor(() => expect(document.querySelector('[aria-label="a"]')?.getAttribute("data-icon")).toBe("Laptop"));
   expect(document.querySelector('[aria-label="b"]')?.getAttribute("data-icon")).toBe("Home");
 });
