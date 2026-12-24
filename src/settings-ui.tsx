@@ -37,11 +37,14 @@ export function SettingsNavigation({ sections }: { sections: readonly string[] }
 export function SettingsSection({
   title,
   status,
+  action,
   children,
 }: {
   title: string;
   /** Save feedback for the change just made in this section. */
   status?: SaveStatus;
+  /** A control for the whole section, at the right of its title. */
+  action?: ReactNode;
   children: ReactNode;
 }) {
   const id = settingsSectionId(title);
@@ -51,7 +54,10 @@ export function SettingsSection({
         <h2 id={`${id}-heading`} tabIndex={-1} className="text-sm font-medium text-foreground focus:outline-none">
           {title}
         </h2>
-        <SaveIndicator status={status} />
+        <div className="flex items-center gap-3">
+          <SaveIndicator status={status} />
+          {action}
+        </div>
       </div>
       <div className="rounded-lg border border-border bg-card py-1.5">
         {children}

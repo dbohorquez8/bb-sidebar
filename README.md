@@ -91,9 +91,11 @@ Change the time before **Check?**, the reply markers and the ticket prefixes. On
 
 <img src="docs/screenshots/fork/settings-attention.png" width="600" alt="Attention settings: silence threshold and three rule sets that can be edited, removed or switched off">
 
-### Machine icons
+### Machines
 
-Pick an icon for each machine, so you can see where a thread runs.
+The first section of the settings page has one row per machine: click its icon to choose another, so you can see where a
+thread runs, or its name to rename it. The name is the one in BB, so BB's own screens show it too. **Add machine** opens
+BB's Settings > Machines. With the Engine Room plugin, a server it reads over SSH has a row too.
 
 <img src="docs/screenshots/fork/settings-machines.png" width="600" alt="Machine icon settings: a default icon and one row per machine">
 

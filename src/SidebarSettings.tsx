@@ -21,7 +21,8 @@ import { ProjectAppearanceSettings } from "./ProjectSettings";
 import { ProjectManagement } from "./ProjectManagement";
 import { PortLinkSettings } from "./PortLinkSettings";
 import { AttentionSettings } from "./AttentionSettings";
-import { MachineIconSettings } from "./MachineIconPicker";
+import { MachineIconsProvider } from "./MachineIcon";
+import { MachinesSettings } from "./MachinesSettings";
 import { SoundsSettings } from "./SoundsSection";
 import {
   configuredSnoozePresetError,
@@ -71,7 +72,7 @@ const PROJECT_COLOR_DISPLAY_LABELS: Record<ProjectColorDisplay, string> = {
 };
 
 const SETTINGS_SECTIONS = [
-  "Sidebar layout", "Project appearance", "Thread behavior", "Child threads",
+  "Machines", "Sidebar layout", "Project appearance", "Thread behavior", "Child threads",
   "Attention", "This device", "Project management", "Sounds",
 ] as const;
 
@@ -99,7 +100,7 @@ const SECTION_BY_SETTING: Record<keyof SidebarSettingsValues, string> = {
   projectColorsEnabled: "Project appearance",
   projectColorDisplay: "Project appearance",
   silenceThresholdMinutes: "Attention",
-  machineIcon: "Sidebar layout",
+  machineIcon: "Machines",
 };
 
 const validHours = (value: number) => Number.isInteger(value) && value >= MIN_INACTIVE_AFTER_HOURS && value <= MAX_INACTIVE_AFTER_HOURS;
@@ -292,8 +293,14 @@ export function SidebarSettings() {
   }
 
   return (
+    <MachineIconsProvider fallback={draft.machineIcon}>
     <div className="max-w-3xl space-y-8 pb-4">
       <SettingsNavigation sections={SETTINGS_SECTIONS} />
+      <MachinesSettings
+        status={statusFor("Machines")}
+        defaultIcon={draft.machineIcon}
+        onDefaultChange={(icon) => update("machineIcon", icon)}
+      />
       <SettingsSection title="Sidebar layout" status={statusFor("Sidebar layout")}>
         <SettingRow
           title="Compact working threads"
@@ -356,10 +363,6 @@ export function SidebarSettings() {
               onChange={(checked) => update("dockShelves", checked)}
             />
           }
-        />
-        <MachineIconSettings
-          defaultIcon={draft.machineIcon}
-          onDefaultChange={(icon) => update("machineIcon", icon)}
         />
       </SettingsSection>
 
@@ -605,6 +608,7 @@ export function SidebarSettings() {
         <SoundsSettings onSaveStatus={(status) => setSaveFeedback({ section: "Sounds", status })} />
       </SettingsSection>
     </div>
+    </MachineIconsProvider>
   );
 }
 

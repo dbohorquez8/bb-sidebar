@@ -6,6 +6,7 @@
 
 - An orchestrator card that needs you shows the question itself on its own line, from the thread's Needs You block, and keeps its stage in the status slot.
 - Settled threads are archived after 7 days (Settings > Thread behavior; 0 turns it off). A thread with unsaved or unmerged work stays and shows why on the Settled shelf. A new collapsed Archived shelf keeps archived threads reachable.
+- A Machines section at the top of the settings page: each machine with its icon, its name (renaming it renames it in BB), whether it is connected, and a link to add one. A server the Engine Room reads over SSH takes a name and an icon there too, and there is a new ServerStack icon.
 - Optional sounds when a thread needs you or is done, with themes, 24 sound choices, a volume slider and previews in Settings > Sounds. The sounds are synthesized in the browser from the definitions in Chime (MIT); see THIRD_PARTY_NOTICES.md.
 - Optional project colors, disabled by default. Each project gets an automatic color based on its ID, with a custom color picker and reset control in Settings > Project appearance. Project groups share one continuous stripe; ungrouped rows have their own stripe.
 - While project colors are enabled, all project names stay colored. Show stripes in full and collapsed mode, full mode only, or grouped projects only when sorting by Project.
@@ -13,6 +14,7 @@
 ### Changed
 
 - Grouped settings by sidebar layout, project appearance, thread behavior, child threads, and device. Section links jump to each group; project removal has its own management section at the bottom.
+- Machine icons moved from Sidebar layout to the Machines section. Sidebar cards show the machine's current BB name, also after a rename.
 - Settling a parent also settles its descendants, and waits until the whole tree is idle. New or resumed child activity reopens its ancestors.
 - The Settled Clean button is now labelled "Close terminals and ports of settled threads": it never archived anything.
 

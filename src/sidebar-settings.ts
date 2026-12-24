@@ -1,5 +1,8 @@
 export const SIDEBAR_SETTINGS_CHANNEL = "sidebar-settings";
+/** A machine's name or icon changed. */
 export const MACHINE_ICONS_CHANNEL = "machine-icons";
+/** The server read over SSH has no BB machine id; BB's own start with "host_". */
+export const SERVER_MACHINE_ID = "server";
 
 export const CHILD_THREAD_SORT_FIELDS = ["created", "activity"] as const;
 export type ChildThreadSortField = (typeof CHILD_THREAD_SORT_FIELDS)[number];
@@ -14,11 +17,11 @@ export const PROJECT_COLOR_DISPLAYS = ["all", "full", "grouped"] as const;
 export type ProjectColorDisplay = (typeof PROJECT_COLOR_DISPLAYS)[number];
 
 /**
- * Icons the machine indicator can use. "Computer" is the sidebar's own glyph;
- * the rest are BB's built-in icon names (as of BB 0.46.1), minus host-internal ones.
+ * Icons the machine indicator can use. "Computer" and "ServerStack" are the sidebar's
+ * own glyphs; the rest are BB's built-in icon names (as of BB 0.46.1), minus host-internal ones.
  */
 export const MACHINE_ICON_NAMES = [
-  "Computer",
+  "Computer", "ServerStack",
   "AiBrain01", "AiBrowser", "AiContentGenerator01", "AlertCircle", "AlertTriangle",
   "AlignLeft", "AppWindow", "Archive", "ArchiveRestore", "ArrowDown", "ArrowLeft",
   "ArrowReloadHorizontal", "ArrowRight", "ArrowTurnBackward", "ArrowTurnForward",

@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { useMachineName } from "./MachineIcon";
 import { experimental_useSidebarThreads as useSidebarThreads } from "@get-bb/plugin-sdk/app";
 import { safeSetItem } from "./lib/safe-storage";
 import { SettingRow, SettingsSelect } from "./settings-ui";
@@ -22,7 +23,8 @@ export function usePortLinkHost() {
 export function PortLinkSettings({ onSaved }: { onSaved?: () => void }) {
   const hostId = usePortLinkHost();
   const { threads } = useSidebarThreads();
-  const hosts = new Map(threads.flatMap((thread) => thread.host ? [[thread.host.id, thread.host.name] as const] : []));
+  const machineName = useMachineName();
+  const hosts = new Map(threads.flatMap((thread) => thread.host ? [[thread.host.id, machineName(thread.host)] as const] : []));
   return (
     <SettingRow
       title="Open port links on"

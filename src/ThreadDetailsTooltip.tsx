@@ -8,6 +8,7 @@ import {
   useRealtime,
   type PluginSidebarThread,
 } from "@get-bb/plugin-sdk/app";
+import { useMachineName } from "./MachineIcon";
 import type { bbSidebarRpcContract } from "./server";
 import { ThreadHoverCard } from "./components/ThreadHoverCard";
 import { threadDisplayTitle } from "./inbox";
@@ -86,6 +87,7 @@ export function ThreadDetailsTooltip({
   }, [call, thread.id, visible]);
 
   const { sort: childSort } = useChildThreadDisplay();
+  const machineName = useMachineName();
   const attentionModel = useContext(AttentionContext);
   const attentionView = attentionModel?.viewFor(thread.id) ?? null;
   const statusThread = useThreadWithDraft(thread);
@@ -113,7 +115,7 @@ export function ThreadDetailsTooltip({
             <span className="truncate"><span className="sr-only">Project: </span>{project.name}</span>
           </div>
         ) : null}
-        {thread.host ? <DetailRow icon="Computer" label="Machine" value={thread.host.name} /> : null}
+        {thread.host ? <DetailRow icon="Computer" label="Machine" value={machineName(thread.host)} /> : null}
         {thread.environment?.branchName ? (
           <DetailRow
             icon={isWorktree ? "FolderGit" : "GitBranch"}

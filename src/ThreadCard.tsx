@@ -21,7 +21,7 @@ import {
   collapsedChildThreads,
 } from "./ChildThreadList";
 import { Icon } from "./components/Icon";
-import { MachineIcon } from "./MachineIcon";
+import { MachineIcon, useMachineName } from "./MachineIcon";
 import { Tooltip } from "./components/Tooltip";
 import { ThreadDetailsTooltip } from "./ThreadDetailsTooltip";
 import { SnoozeSelect } from "./SnoozeSelect";
@@ -136,6 +136,7 @@ export function ThreadCard({
   /** Quantized clock, so every card in one render agrees on "now". */
   now: number;
 }) {
+  const machineName = useMachineName();
   const actions = useSidebarThreadActions();
   const jumpHint = useJumpHint(thread.id);
   const { splitProps, layout } = useSidebarThreadSplit(thread.id);
@@ -606,7 +607,7 @@ export function ThreadCard({
               {thread.environment?.branchName && thread.host ? (
                 <MachineIcon
                   hostId={thread.host.id}
-                  aria-label={`Machine: ${thread.host.name}`}
+                  aria-label={`Machine: ${machineName(thread.host)}`}
                   className="size-3 shrink-0 text-muted-foreground/60"
                 />
               ) : null}
@@ -671,6 +672,7 @@ export function ThreadCard({
 const LOCATION_NAME_CLASS = "relative top-px truncate font-mono";
 
 function ThreadLocation({ thread }: { thread: PluginSidebarThread }) {
+  const machineName = useMachineName();
   const branchName = thread.environment?.branchName;
   const worktreeName = threadWorktreeName(thread);
   if (worktreeName !== null) {
@@ -705,7 +707,7 @@ function ThreadLocation({ thread }: { thread: PluginSidebarThread }) {
           aria-hidden
           className="size-3 shrink-0 text-muted-foreground/60"
         />
-        <span className="truncate">{thread.host.name}</span>
+        <span className="truncate">{machineName(thread.host)}</span>
       </span>
     );
   }

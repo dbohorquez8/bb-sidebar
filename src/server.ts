@@ -47,13 +47,13 @@ import {
   childThreadSettingsOf,
   DEFAULT_SIDEBAR_SETTINGS,
   MACHINE_ICON_NAMES,
-  MACHINE_ICONS_CHANNEL,
   machineIconOf,
   PROJECT_COLOR_DISPLAYS,
   projectColorDisplayOf,
   SIDEBAR_SETTINGS_CHANNEL,
   type SidebarSettingsValues,
 } from "./sidebar-settings";
+import { createMachines, MAX_MACHINE_NAME, SERVER_MACHINE_MIGRATION } from "./machines";
 import { canPark, configuredSnoozePresetError, hasLiveWork, isTurnInFlight, resolveShelf } from "./lifecycle";
 import { portSnapshotSchema } from "./open-ports";
 import { createPortDiscovery } from "./port-discovery";
@@ -219,6 +219,8 @@ SELECT thread_id,
      reason    TEXT NOT NULL,
      since     INTEGER NOT NULL
    )`,
+  // WS-497: the name given to the server read over SSH; BB machines keep theirs in BB.
+  SERVER_MACHINE_MIGRATION,
 ];
 
 export interface StoredLifecycleRow {
@@ -529,14 +531,34 @@ export const bbSidebarRpcContract = defineRpcContract({
     input: threadIdSchema.strict(),
     output: z.object({ title: z.string().min(1).max(100) }).strict(),
   },
-  listMachineIcons: {
+  listMachines: {
     input: z.object({}).strict(),
     output: z.object({
       machines: z.array(z.object({
         id: z.string(),
         name: z.string(),
         icon: z.enum(MACHINE_ICON_NAMES).nullable(),
+        kind: z.enum(["bb", "server"]),
+        detail: z.string(),
+        connected: z.boolean(),
+        lastSeenAt: z.number().nullable(),
       }).strict()),
+      defaultIcon: z.enum(MACHINE_ICON_NAMES),
+    }).strict(),
+  },
+  renameMachine: {
+    input: z.object({
+      id: z.string().trim().min(1),
+      name: z.string().trim().min(1).max(MAX_MACHINE_NAME),
+    }).strict(),
+    output: z.object({ ok: z.boolean() }),
+  },
+  machineLooks: {
+    input: z.object({}).strict(),
+    output: z.object({
+      icons: z.record(z.string(), z.enum(MACHINE_ICON_NAMES)),
+      defaultIcon: z.enum(MACHINE_ICON_NAMES),
+      serverName: z.string().nullable(),
     }).strict(),
   },
   setMachineIcon: {
@@ -1102,6 +1124,8 @@ export default async function plugin(bb: BbPluginApi) {
       // A new install has no previous settings generation to migrate.
     }
   }
+
+  const machines = createMachines(bb, db, () => readSidebarSettings().machineIcon);
 
   const projectIconCache = new Map<
     string,
@@ -2463,29 +2487,10 @@ export default async function plugin(bb: BbPluginApi) {
       return { ok: true };
     },
     regenerateTitle: ({ threadId }) => regenerateTitle(threadId),
-    async listMachineIcons() {
-      const rows = db.prepare("SELECT host_id, icon FROM machine_icons").all() as Array<{ host_id: string; icon: string }>;
-      const icons = new Map(rows.map((row) => [row.host_id, row.icon]));
-      const hosts = await bb.sdk.hosts.list();
-      return {
-        machines: hosts.map(({ id, name }) => ({
-          id,
-          name,
-          // A name no longer in the library falls back to the default, not to Computer.
-          icon: (MACHINE_ICON_NAMES as readonly string[]).includes(icons.get(id) ?? "") ? machineIconOf(icons.get(id)) : null,
-        })),
-      };
-    },
-    async setMachineIcon({ hostId, icon }) {
-      await bb.sdk.hosts.get({ hostId });
-      if (icon === null) {
-        db.prepare("DELETE FROM machine_icons WHERE host_id = ?").run(hostId);
-      } else {
-        db.prepare("INSERT INTO machine_icons (host_id, icon) VALUES (?, ?) ON CONFLICT(host_id) DO UPDATE SET icon = excluded.icon").run(hostId, icon);
-      }
-      bb.realtime.publish(MACHINE_ICONS_CHANNEL, { hostId });
-      return { ok: true };
-    },
+    listMachines: () => machines.list(),
+    renameMachine: ({ id, name }) => machines.rename(id, name),
+    machineLooks: () => machines.looks(),
+    setMachineIcon: ({ hostId, icon }) => machines.setIcon(hostId, icon),
     async getProjectColors() {
       const rows = db.prepare("SELECT project_id, color FROM project_colors").all() as Array<{ project_id: string; color: string }>;
       return { colors: Object.fromEntries(rows.map((row) => [row.project_id, row.color])) };
