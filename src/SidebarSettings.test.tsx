@@ -198,7 +198,9 @@ it("gives each machine its own icon and puts one back on the default", async () 
   await waitFor(() => expect(calls).toEqual([{ hostId: "host_1", icon: "Cloud" }]));
   await waitFor(() => expect(shown("Desk")).toBe("Cloud"));
   expect(shown("Travel")).toBe("Laptop");
-  fireEvent.click(screen.getAllByRole("button", { name: "Use default" })[1]!);
+  // "Use default" is inside the open grid, so Travel's grid is opened first.
+  fireEvent.click(screen.getByRole("button", { name: "Icon for Travel" }));
+  fireEvent.click(screen.getByRole("button", { name: "Use default" }));
   await waitFor(() => expect(calls.at(-1)).toEqual({ hostId: "host_2", icon: null }));
   await waitFor(() => expect(shown("Travel")).toBe("Home"));
 });
