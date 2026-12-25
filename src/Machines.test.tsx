@@ -22,9 +22,9 @@ const BOOK: Machine = { id: "host_b", name: "Maple Book", icon: "Laptop", kind: 
 const SERVER: Machine = { id: "server", name: "Basement", icon: null, kind: "server", detail: "Read over SSH", connected: true, lastSeenAt: null };
 
 /** The page over a made-up plugin server: it stores what the page sends and lists what it stored. */
-function page(start: Machine[] = [DESK, BOOK, SERVER]) {
+function page(start: Machine[] = [DESK, BOOK, SERVER], options: Partial<NonNullable<Parameters<typeof renderSlot>[2]>> = {}) {
   const state = { machines: start.map((m) => ({ ...m })), refuse: false };
-  const slot = renderSlot({ component: SidebarSettings }, {}, { rpc: {
+  const slot = renderSlot({ component: SidebarSettings }, {}, { ...options, rpc: {
     listProjects: () => ({ projects: [] }),
     listProjectIconSettings: () => ({ projects: [] }),
     getProjectColors: () => ({ colors: {} }),
@@ -53,6 +53,13 @@ const renameButtons = (el: HTMLElement) => within(el).queryAllByRole("button", {
 async function row(name: string): Promise<HTMLElement> {
   let el: HTMLElement = await screen.findByRole("button", { name: `Rename ${name}` });
   while (el.parentElement && el.parentElement !== section() && renameButtons(el.parentElement).length === 1) el = el.parentElement;
+  return el;
+}
+/** The same row, found by its icon button, which stays while the name field is open. */
+function openRow(name: string): HTMLElement {
+  const icons = (el: HTMLElement) => within(el).queryAllByRole("button", { name: /^Icon for / }).length;
+  let el: HTMLElement = screen.getByRole("button", { name: `Icon for ${name}` });
+  while (el.parentElement && el.parentElement !== section() && icons(el.parentElement) === 1) el = el.parentElement;
   return el;
 }
 const iconOf = (el: HTMLElement) => el.querySelector("[data-machine-icon]")?.getAttribute("data-machine-icon");
@@ -150,6 +157,55 @@ describe("row 2: rename", () => {
     enter(field);
     await waitFor(() => expect(screen.getAllByRole("button", { name: "Rename Cedar Desk" })).toHaveLength(2));
     expect(p.calls("renameMachine")).toEqual([{ id: "host_b", name: "Cedar Desk" }]);
+  });
+
+  /** BB gets another name for Maple Book, and the page reads it while its field is open. */
+  const renamedInBb = async (p: ReturnType<typeof page>, name: string) => {
+    p.state.machines.find((m) => m.id === "host_b")!.name = name;
+    act(() => { window.dispatchEvent(new Event("focus")); });
+    await screen.findByRole("button", { name: `Icon for ${name}` });
+    expect(screen.getByRole("textbox", { name: "Machine name" })).toBeDefined();
+  };
+
+  it.each([
+    ["Enter", (f: HTMLInputElement) => { enter(f); }],
+    ["leaving the field", (f: HTMLInputElement) => { fireEvent.blur(f); }],
+  ])("untouched text while BB renames the machine: %s sends no rename, and the new name shows", async (_n, save) => {
+    const p = page();
+    await edit("Maple Book");
+    await renamedInBb(p, "Spruce Book");
+    save(screen.getByRole("textbox", { name: "Machine name" }) as HTMLInputElement);
+    await settle();
+    expect(p.calls("renameMachine")).toEqual([]);
+    expect(screen.getByRole("button", { name: "Rename Spruce Book" })).toBeDefined();
+    expect(screen.queryByRole("textbox", { name: "Machine name" })).toBeNull();
+  });
+
+  it.each([
+    ["Enter", (f: HTMLInputElement) => { enter(f); }],
+    ["leaving the field", (f: HTMLInputElement) => { fireEvent.blur(f); }],
+  ])("edited text while BB renames the machine: %s still sends one rename", async (_n, save) => {
+    const p = page();
+    type(await edit("Maple Book"), "Birch Book");
+    await renamedInBb(p, "Spruce Book");
+    save(screen.getByRole("textbox", { name: "Machine name" }) as HTMLInputElement);
+    await screen.findByRole("button", { name: "Rename Birch Book" });
+    await settle();
+    expect(p.calls("renameMachine")).toEqual([{ id: "host_b", name: "Birch Book" }]);
+  });
+
+  it.each(["Enter", "Escape"])("the open field's second line says how to save or cancel, until %s", async (key) => {
+    page();
+    const hint = "Enter saves, Esc cancels";
+    const field = await edit("Maple Book");
+    expect(openRow("Maple Book").textContent).toContain(hint);
+    expect(openRow("Maple Book").textContent).not.toContain(BOOK.detail);
+    expect(openRow("Cedar Desk").textContent).toContain(DESK.detail);
+    expect(section().textContent!.split(hint)).toHaveLength(2);
+    fireEvent.keyDown(field, { key });
+    await settle();
+    expect(openRow("Maple Book").textContent).toContain(BOOK.detail);
+    expect(section().textContent).not.toContain(hint);
   });
 
   it("a name over 100 characters cannot be typed", async () => {
@@ -265,6 +321,85 @@ const threads = [
 ];
 const sidebarThreads = { status: "ready" as const, threads, projects: [{ id: "proj_1", name: "bb", isPersonal: false, href: "", settingsHref: "" }] };
 
+/** The plugin's own server over a made-up BB with these machines, and no Engine Room. */
+async function realServer(hosts: ReturnType<typeof makeHostResponse>[]) {
+  const server = createFakePluginHost({ pluginId: "bb-sidebar", sdk: {
+    hosts: {
+      list: async () => hosts.map((h) => ({ ...h })),
+      get: async ({ hostId }: { hostId: string }) => hosts.find((h) => h.id === hostId)!,
+      update: async ({ hostId, name }: { hostId: string; name: string }) => Object.assign(hosts.find((h) => h.id === hostId)!, { name }),
+    },
+    plugins: { callRpc: async () => ({ enabled: false, live: false }) },
+    threads: { list: async () => [] }, projects: { list: async () => [] }, subscribe: (() => () => {}) as never,
+  } as never });
+  await plugin(server.bb);
+  return server;
+}
+
+describe("row 1: the line about each machine, from the server's own list", () => {
+  it("says which machine runs the BB server", async () => {
+    const server = await realServer([
+      { ...makeHostResponse({ id: "host_a", name: "Cedar Desk", machineProviderId: null }), os: { name: "Linux Mint" } } as never,
+      { ...makeHostResponse({ id: "host_b", name: "Maple Book", machineProviderId: "manual" }), os: { name: "macOS" } } as never,
+    ]);
+    try {
+      renderSlot({ component: SidebarSettings }, {}, { rpc: {
+        listProjects: () => ({ projects: [] }),
+        listProjectIconSettings: () => ({ projects: [] }),
+        getProjectColors: () => ({ colors: {} }),
+        getSidebarSettings: () => DEFAULT_SIDEBAR_SETTINGS,
+        listMachines: () => server.harness.behavior.callRpc("listMachines", {}),
+      } });
+      expect((await row("Cedar Desk")).textContent).toContain("Linux Mint · runs the BB server");
+      expect((await row("Maple Book")).textContent).toContain("macOS");
+      expect((await row("Maple Book")).textContent).not.toContain("runs the BB server");
+    } finally {
+      await server.harness.lifecycle.dispose();
+    }
+  });
+});
+
+describe("row 2: a renamed machine where a thread still carries the old name", () => {
+  it("the port-link list shows the new name", async () => {
+    const p = page(undefined, {
+      sidebarThreads: { status: "ready", projects: [], threads: [thread({ host: { id: "host_b", name: "Maple Book" } })] },
+    });
+    const field = await edit("Maple Book");
+    type(field, "Birch Book");
+    enter(field);
+    await screen.findByRole("button", { name: "Rename Birch Book" });
+    await settle();
+    expect(p.calls("renameMachine")).toHaveLength(1);
+    const select = screen.getByLabelText("Open port links on");
+    expect(within(select).getByRole("option", { name: "Birch Book" })).toBeDefined();
+    expect(within(select).queryByRole("option", { name: "Maple Book" })).toBeNull();
+  });
+
+  it("the thread's hover card shows the new name", async () => {
+    const server = await realServer([makeHostResponse({ id: "host_b", name: "Old Book" })]);
+    try {
+      const slot = renderSlot(inbox, listProps, {
+        sidebarThreads: { ...sidebarThreads, threads: [thread({ title: "Carries the old name", host: { id: "host_b", name: "Old Book" } })] },
+        rpc: {
+          listLifecycle: () => ({ rows: [] }),
+          listMachines: () => server.harness.behavior.callRpc("listMachines", {}),
+        },
+      });
+      await waitFor(() => expect(document.body.textContent).toContain("Old Book"));
+      const before = server.harness.inspection.realtimeSignals.length;
+      await server.harness.behavior.callRpc("renameMachine", { id: "host_b", name: "Birch Book" });
+      for (const s of server.harness.inspection.realtimeSignals.slice(before)) await slot.behavior.emitRealtime(s.channel, s.payload);
+      await waitFor(() => expect(document.body.textContent).toContain("Birch Book"));
+      fireEvent.pointerMove(screen.getByRole("link", { name: "Carries the old name" }), { pointerType: "mouse" });
+      const card = await screen.findByRole("dialog", { name: "Thread details" });
+      expect(card.textContent).toContain("Machine: Birch Book");
+      expect(card.textContent).not.toContain("Old Book");
+    } finally {
+      await server.harness.lifecycle.dispose();
+    }
+  });
+});
+
 describe("row 2: the sidebar takes machine names from the plugin's list", () => {
   it("shows the listed name although the thread carries another, and the thread's for an unlisted machine", async () => {
     renderSlot(inbox, listProps, { sidebarThreads, rpc: {
@@ -278,17 +413,7 @@ describe("row 2: the sidebar takes machine names from the plugin's list", () => 
   });
 
   it("a rename on the server reaches the cards through its signal, with no reload", async () => {
-    const hosts = [makeHostResponse({ id: "host_a", name: "Old Desk" }), makeHostResponse({ id: "host_b", name: "Old Book" })];
-    const server = createFakePluginHost({ pluginId: "bb-sidebar", sdk: {
-      hosts: {
-        list: async () => hosts.map((h) => ({ ...h })),
-        get: async ({ hostId }: { hostId: string }) => hosts.find((h) => h.id === hostId)!,
-        update: async ({ hostId, name }: { hostId: string; name: string }) => Object.assign(hosts.find((h) => h.id === hostId)!, { name }),
-      },
-      plugins: { callRpc: async () => ({ enabled: false, live: false }) },
-      threads: { list: async () => [] }, projects: { list: async () => [] }, subscribe: (() => () => {}) as never,
-    } as never });
-    await plugin(server.bb);
+    const server = await realServer([makeHostResponse({ id: "host_a", name: "Old Desk" }), makeHostResponse({ id: "host_b", name: "Old Book" })]);
     try {
       const slot = renderSlot(inbox, listProps, { sidebarThreads, rpc: {
         listLifecycle: () => ({ rows: [] }),
