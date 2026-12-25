@@ -96,6 +96,7 @@ function MachineRow({
   onIcon: (icon: MachineIconName | null) => void;
 }) {
   const gridId = useId();
+  const hintId = useId();
   const [draft, setDraft] = useState<string | null>(null);
   const icon = machine.icon ?? defaultIcon;
   // Enter and Esc put the focus back on the name; leaving the field does not take it back.
@@ -103,13 +104,15 @@ function MachineRow({
   const refocus = useRef(false);
   // The field may report a blur after Enter or Esc already closed it.
   const closed = useRef(true);
+  // The name the field opened with: the list may reload with another one while it is open.
+  const opened = useRef("");
   const finish = (save: boolean, keyboard: boolean) => {
     if (closed.current || draft === null) return;
     closed.current = true;
     refocus.current = keyboard;
     setDraft(null);
     const name = draft.trim();
-    if (save && name !== "" && name !== machine.name) onRename(name);
+    if (save && name !== "" && name !== opened.current.trim() && name !== machine.name) onRename(name);
   };
   useEffect(() => {
     if (draft === null && refocus.current) {
@@ -143,9 +146,10 @@ function MachineRow({
                 aria-label={`Rename ${machine.name}`}
                 onClick={() => {
                   closed.current = false;
+                  opened.current = machine.name;
                   setDraft(machine.name);
                 }}
-                className="group flex max-w-full items-center gap-1.5 rounded-sm text-left text-sm text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                className="group flex max-w-full items-center gap-1.5 rounded-sm text-left text-sm leading-5 text-foreground outline-none focus-visible:ring-1 focus-visible:ring-ring"
               >
                 <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{machine.name}</span>
                 <Icon name="Edit" aria-hidden className="size-3.5 shrink-0 text-muted-foreground opacity-60 group-hover:opacity-100" />
@@ -154,6 +158,7 @@ function MachineRow({
               <input
                 autoFocus
                 aria-label="Machine name"
+                aria-describedby={hintId}
                 value={draft}
                 maxLength={MAX_NAME}
                 spellCheck={false}
@@ -165,10 +170,20 @@ function MachineRow({
                   event.preventDefault();
                   finish(event.key === "Enter", true);
                 }}
-                className="-ml-2 h-7 w-full max-w-60 rounded-md border border-ring bg-background px-2 text-sm text-foreground outline-none ring-1 ring-ring"
+                className="-my-1 -ml-2 block h-7 w-full max-w-60 rounded-md border border-ring bg-background px-2 text-sm text-foreground outline-none ring-1 ring-ring"
               />
             )}
-            <p className="text-xs leading-5 text-muted-foreground">{machine.detail}</p>
+            {draft === null ? (
+              <p className="text-xs leading-5 text-muted-foreground">{machine.detail}</p>
+            ) : (
+              // The detail stays under the hint, unseen, so a detail of two lines keeps the row's height.
+              <p
+                data-detail={machine.detail}
+                className="grid text-xs leading-5 text-muted-foreground before:invisible before:content-[attr(data-detail)] before:[grid-area:1/1]"
+              >
+                <span id={hintId} className="[grid-area:1/1]">Enter saves, Esc cancels</span>
+              </p>
+            )}
           </div>
           <span className="flex shrink-0 items-center gap-1.5 text-xs leading-5 text-muted-foreground">
             <i

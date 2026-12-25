@@ -97,7 +97,7 @@ The first section of the settings page has one row per machine: click its icon t
 thread runs, or its name to rename it. The name is the one in BB, so BB's own screens show it too. **Add machine** opens
 BB's Settings > Machines. With the Engine Room plugin, a server it reads over SSH has a row too.
 
-<img src="docs/screenshots/fork/settings-machines.png" width="600" alt="Machine icon settings: a default icon and one row per machine">
+<img src="docs/screenshots/fork/settings-machines.png" width="600" alt="Machines settings: Add machine, one row per machine with its icon, name and connection, and the default icon">
 
 ### Smaller changes
 
