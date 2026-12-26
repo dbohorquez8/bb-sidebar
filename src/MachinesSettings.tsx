@@ -170,7 +170,7 @@ function MachineRow({
                   event.preventDefault();
                   finish(event.key === "Enter", true);
                 }}
-                className="-my-1 -ml-2 block h-7 w-full max-w-60 rounded-md border border-ring bg-background px-2 text-sm text-foreground outline-none ring-1 ring-ring"
+                className="-ml-2 block h-5 w-full max-w-60 rounded-md border border-ring bg-background px-2 text-sm text-foreground outline-none ring-1 ring-inset ring-ring"
               />
             )}
             {draft === null ? (
